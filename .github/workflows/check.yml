@@ -25,6 +25,12 @@ jobs:
         run: node --test tests/btlfx.test.mjs
       - name: Check every pattern in the library
         run: node tools/btlfx-vet.mjs --summary="$GITHUB_STEP_SUMMARY"
+      - name: Toys match the pad's toy code
+        # A reminder, not a failure: rebuild with tools/build-toys.sh when the pad's toys change.
+        run: |
+          if curl -fsSL https://raw.githubusercontent.com/BTLtech1/btl-macropad/main/BTL_Macropad/toy_logic.h -o /tmp/toy_logic.h; then
+            cmp -s /tmp/toy_logic.h toys/toy_logic.h && echo "toys are up to date" || echo "::warning::The pad's toys changed: run tools/build-toys.sh and commit site/toys/toys.wasm"
+          fi
       - name: Hosting files are valid
         run: |
           node -e "JSON.parse(require('fs').readFileSync('site/site.json','utf8'))"

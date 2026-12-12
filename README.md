@@ -22,7 +22,11 @@ Each pattern is also checked for flashing, power use and speed. Flashing is a gu
 
 ## Play on your lights
 
-A website can't reach devices on your home network, so patterns reach real lights through a [BTL Macropad](https://github.com/BTLtech1/btl-macropad). Its settings page has a **Patterns** section that opens this library in a frame (`?pad=1`). The pattern runs here, sealed off as usual, and each frame goes to the pad's page by `postMessage`. The pad's page sends it to the pad, and the pad sends it on to the WLED lights the way its light toy does. On the public site, **Play on my lights** opens the pad's page at the pattern (`http://<pad>/#patterns/p/<id>`).
+A website can't reach devices on your home network, so patterns reach real lights through a [BTL Macropad](https://github.com/BTLtech1/btl-macropad). **Play on my lights** opens the pad's own page at the pattern (`http://<pad>/#patterns/p/<id>`, `/s/<code>` or a playlist `/l/<seconds>/<ids>`). That page loads [`site/player.html`](site/player.html) in a hidden frame: the pattern runs there, sealed off as usual, and each frame goes to the pad's page by `postMessage`, then to the pad, which sends it to the WLED lights the way its light toy does.
+
+## Light toys
+
+The **Toys** page shows the BTL Macropad's light toys, running the pad's own toy code built for the browser ([`toys/`](toys), `tools/build-toys.sh` makes `site/toys/toys.wasm` from btl-macropad's `toy_logic.h`). Play them with virtual dials; **Play on my lights** starts the toy on the pad (`#toy/<number>`), where it runs natively with the real dials.
 
 ## Add a pattern
 

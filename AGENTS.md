@@ -14,13 +14,17 @@ BTL Patterns: a library of light patterns for WLED strips, a browser page that p
 - `tools/build-index.mjs`: rebuilds `site/library/index.json` from the files (dates, version, flashing). CI runs it after merges to main and commits the result; contributors only add the `.btlfx` file.
 - `tests/`: `node --test tests/btlfx.test.mjs`.
 
-## Playing on real lights (pad mode)
+## Playing on real lights
 
-With `?pad=1` and a parent window, the page talks to the BTL Macropad's settings page by `postMessage` (all messages carry `btlfx: 1`):
-- page to pad: `hello`, `start`, `frame` (`rgb`: RGB bytes, one per LED), `stop`
-- pad to page: `pad` (`len`: LEDs to send, `name`), `stopped` (`why`)
+"Play on my lights" opens the pad's page (`http://<pad>/#patterns/<route>` or `#toy/<n>`). The pad's page loads `site/player.html` in a hidden frame and talks to it by `postMessage` (all messages carry `btlfx: 1`):
+- pad page to player: `play` (`route`, `ok` = flashing already agreed), `pad` (`len`), `next`, `stop`, `stopped`
+- player to pad page: `hello`, `start`, `frame` (`rgb`: RGB bytes, one per LED), `stop`, `now` (`name`, `idx`, `of`), `ask` (flashing: needs a tap), `error` (`why`)
 
-The page stays https and sandboxed; it never talks to the pad directly (it can't: the pad is http on a home network). The pad page checks the frame's origin. Keep it that way: the lights runner is just another sandboxed `Host.Runner`, and flashing patterns need a second tap before they go to the lights.
+The player stays https and sandboxed; it never talks to the pad directly (it can't: the pad is http on a home network). The pad page checks the frame's origin. Shared patterns (`/s/`) are fully checked in the player before they play; flashing ones always need a tap (on the website, or on the pad's page).
+
+## Toys
+
+`site/toys/toys.wasm` is the pad's `toy_logic.h` built with `tools/build-toys.sh` (clang, wasm32, no C library: `toys/shim/` supplies the few headers; sin/cos/exp/pow come from JavaScript). Rebuild it whenever the toys change on the pad. `site/toys/toys.json` lists them (`mode` is the pad's toy number).
 
 ## Before every commit
 

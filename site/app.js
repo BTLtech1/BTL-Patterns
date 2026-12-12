@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.7.0";
+  const APP_VERSION = "0.8.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -139,98 +139,25 @@
   function stopAll() { [...players].forEach(p => p.stop()); }
 
   // ------------------------------------------------------------------ play on my lights
-  /* Two ways to reach real lights, because a website can't talk to devices on your home network:
-   * 1. Inside the BTL Macropad's own settings page: the pad opens this page in a frame ("?pad=1").
-   *    The pattern runs here, sealed off as always, and each frame goes to the pad page by postMessage;
-   *    the pad page passes it to the pad, which sends it to the WLED light(s) like its light toy does.
-   *    (This page can't reach the pad itself: it's https and the pad is http on your home network.)
-   * 2. Anywhere else: "Play on my lights" opens the pad's page at this pattern. */
-  const PAD = { on: false, len: 0, name: "" };
-  const inPad = new URLSearchParams(location.search).get("pad") === "1" && window.parent !== window;
-  const toParent = (m, transfer) => { try { window.parent.postMessage(Object.assign({ btlfx: 1 }, m), "*", transfer || []); } catch (e) {} };
-  const Lights = {
-    runner: null, timer: null, text: null, name: "", params: {}, t: 0, last: 0, busy: false, onChange: null,
-    list: null, idx: 0, secs: 60, listTimer: null,
-    // A playlist: each pattern for `secs` seconds, then the next, round and round, until Stop.
-    async playList(items, secs) {
-      this.stop(false);
-      if (!items.length) return;
-      this.list = items; this.secs = secs; this.idx = -1;
-      log("info", "Playlist on the lights", { patterns: items.length, secs });
-      await this.next();
-    },
-    async next() {
-      if (!this.list) return;
-      clearTimeout(this.listTimer);
-      this.idx = (this.idx + 1) % this.list.length;
-      const it = this.list[this.idx];
-      try { await this.play(it.text, it.meta.name, BT.defaultParams(it.meta), true); }
-      catch (e) { log("warn", "Playlist skipped " + it.meta.id + ": " + e.message); }
-      if (this.list) this.listTimer = setTimeout(() => this.next(), this.secs * 1000);
-    },
-    async play(text, name, params, inList) {
-      if (!inList) { this.list = null; clearTimeout(this.listTimer); }
-      this.stop(false, true);
-      this.text = text; this.name = name; this.params = Object.assign({}, params); this.t = 0; this.last = 0;
-      const r = new Host.Runner("lights");
-      this.runner = r;
-      r.onError = (m) => { if (this.runner !== r) return; if (this.list && this.list.length > 1) { this.next(); return; } this.stop(true); toast("Stopped on your lights: " + (m.message || "error")); };
-      await r.load(text, { N: PAD.len || 60, layoutKind: "strip", params: this.params, seed: 7 });
-      if (this.runner !== r) return;
-      toParent({ type: "start" });
-      this.timer = setInterval(() => this.tick(), 33);   // not requestAnimationFrame: that pauses in frames you can't see
-      log("info", "Playing on the lights", { name, N: PAD.len });
-      this.changed();
-    },
-    async tick() {
-      const r = this.runner;
-      if (!r || this.busy) return;
-      const now = performance.now(), dt = Math.min(0.1, this.last ? (now - this.last) / 1000 : 1 / 30);
-      this.last = now;
-      const p = r.frame(dt, this.t, getAudio(this.t));
-      if (!p) return;
-      this.t += dt; this.busy = true;
-      try { const bytes = await p; if (this.runner === r) toParent({ type: "frame", rgb: bytes }, [bytes.buffer]); }
-      catch (e) { /* reported through onError */ }
-      this.busy = false;
-    },
-    setParams(text, p) { if (this.runner && text === this.text) { Object.assign(this.params, p); this.runner.setParams(p); } },
-    stop(tellPad, keepList) {
-      if (!keepList) { this.list = null; clearTimeout(this.listTimer); }
-      if (this.timer) clearInterval(this.timer);
-      this.timer = null; this.busy = false;
-      if (this.runner) { this.runner.stop(); this.runner = null; if (tellPad) toParent({ type: "stop" }); }
-      this.text = null;
-      this.changed();
-    },
-    changed() {
-      const pill = document.getElementById("padPill");
-      if (pill) {
-        pill.hidden = !PAD.on;
-        put(pill, this.runner ? h("span", {}, "On your lights: " + this.name + (this.list ? " (" + (this.idx + 1) + " of " + this.list.length + ")" : "") + " ") : h("span", {}, "Connected to your pad (" + PAD.len + " LEDs)"),
-          this.runner && this.list ? h("button", { type: "button", class: "link", onclick: () => this.next() }, "Next") : null,
-          this.runner ? h("button", { type: "button", class: "link", onclick: () => this.stop(true) }, "Stop") : null);
-      }
-      if (this.onChange) this.onChange();
-    },
-  };
-  if (inPad) {
-    window.addEventListener("message", (ev) => {
-      if (ev.source !== window.parent) return;
-      const m = ev.data || {};
-      if (!m.btlfx) return;
-      if (m.type === "pad") {
-        const first = !PAD.on;
-        PAD.on = true; PAD.name = String(m.name || "BTL Macropad").slice(0, 40);
-        const len = Math.max(1, Math.min(2048, m.len | 0 || 60));
-        if (len !== PAD.len) { PAD.len = len; if (Lights.runner && Lights.text) Lights.play(Lights.text, Lights.name, Lights.params).catch(() => {}); }
-        if (first) log("info", "Connected to the pad", { len: PAD.len });
-        Lights.changed();
-      } else if (m.type === "stopped") {
-        if (Lights.runner) { Lights.stop(false); toast(String(m.why || "Stopped on the pad").slice(0, 120)); }
-      }
-    });
-    toParent({ type: "hello" });
+  /* A website can't reach devices on your home network, so "Play on my lights" opens the BTL Macropad's
+   * own page at the pattern (http://<pad>/#patterns/...). That page plays it through a hidden copy of
+   * player.html (sealed off like here) and passes each frame to the pad, which sends it to the WLED lights.
+   * "&ok" means the viewer already agreed here to play flashing patterns. Toys open at #toy/<number>:
+   * those run on the pad itself. */
+  function padAddress() {
+    const a = store.get("padAddr") || prompt("Your BTL Macropad's address (it's on the pad's page, or try btl-macropad.local):", "btl-macropad.local");
+    if (!a) return null;
+    const addr = String(a).trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (!/^[a-z0-9.-]+(:\d+)?$/i.test(addr)) { toast("That doesn't look like an address. Try btl-macropad.local or the pad's number, like 192.168.1.50."); return null; }
+    store.set("padAddr", addr);
+    return addr;
+  }
+  function openOnPad(hash) {
+    const a = padAddress();
+    if (!a) return;
+    log("info", "Opening the pad", { hash: hash.slice(0, 60) });
+    window.open("http://" + a + "/#" + hash, "_blank", "noopener");
+    toast("Your pad's page is opening in a new tab. Keep it open while it plays.");
   }
 
   // ------------------------------------------------------------------ the library
@@ -419,7 +346,6 @@
       return filter === "favs" ? "favourites" : filter === "crowd" ? "crowd-favourites" : filter === "picks" ? "btl-picks" : filter.startsWith("mood:") ? filter.slice(5) : filter.startsWith("tag:") ? filter.slice(4) : filter === "new" ? "new" : q ? "search" : "all";
     }
     let lastShown = [];
-    Lights.onChange = () => { if (theseBox.isConnected) paintThese(lastShown); };
     function paintThese(shown) {
       lastShown = shown;
       const n = shown.length, flashing = shown.filter(i => i.flashing).length;
@@ -429,18 +355,12 @@
         const list = listFor();
         if (!list.length) { toast("Every one of these flashes. Tick \"Include flashing ones\" to play them."); return; }
         const secs = +secsSel.value;
-        if (inPad) { if (PAD.on) await Lights.playList(list, secs); return; }
-        const a = store.get("padAddr") || prompt("Your BTL Macropad's address (on its page, or try btl-macropad.local):", "btl-macropad.local");
-        if (!a) return;
-        const addr = String(a).trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-        if (!/^[a-z0-9.-]+(:\d+)?$/i.test(addr)) { toast("That doesn't look like an address."); return; }
-        store.set("padAddr", addr);
-        window.open("http://" + addr + "/#patterns/l/" + secs + "/" + list.map(i => i.meta.id).join(","), "_blank", "noopener");
+        openOnPad("patterns/l/" + secs + "/" + list.map(i => i.meta.id).join(",") + (withFlash.checked ? "&ok" : ""));
       } }, "Play these on my lights");
       put(theseBox,
         h("p", { class: "muted", style: "margin:0;flex:1 1 18em" }, h("b", {}, "They look much better on real lights than on a screen. "),
           "Play the ", n, n === 1 ? " pattern" : " patterns", " shown here on your lights as a playlist, or download them to try in your own setup."),
-        h("div", { class: "actions" }, (inPad && !PAD.on) ? null : playBtn, secsSel,
+        h("div", { class: "actions" }, playBtn, secsSel,
           h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + setName() + "-" + localDay() + ".zip", shown) }, "Download these (" + n + ")")),
         flashing ? h("label", { class: "chk" }, withFlash, h("span", {}, "Include the " + flashing + " flashing " + (flashing === 1 ? "one" : "ones"))) : null);
     }
@@ -525,7 +445,7 @@
   function patternView(opts) {
     const meta = opts.meta;
     let params = BT.defaultParams(meta);
-    const setP = (p) => { player.setParams(p); Lights.setParams(opts.text, p); };
+    const setP = (p) => { player.setParams(p); };
     const canvas = h("canvas", { role: "img", "aria-label": "Live preview of " + meta.name });
     const stage = h("div", { class: "stage" + (prefs.shape === "strip" ? " strip" : "") }, canvas);
     const sAmps = h("b", {}, "–"), sPeak = h("b", {}, "–"), sFlash = h("b", {}, "–"), sMs = h("b", {}, "–");
@@ -585,7 +505,7 @@
           } })));
       }
     }
-    const resetBtn = (meta.params || []).length ? h("button", { class: "link", type: "button", onclick: () => { params = BT.defaultParams(meta); reload(); Lights.setParams(opts.text, params); paramBox.querySelectorAll("input,select").forEach(inp => { const k = inp.id.slice(2); if (inp.type === "checkbox") inp.checked = !!params[k]; else if (inp.tagName === "SELECT") inp.value = params[k]; else { inp.value = params[k]; inp.dispatchEvent(new Event("input")); } }); } }, "Reset to defaults") : null;
+    const resetBtn = (meta.params || []).length ? h("button", { class: "link", type: "button", onclick: () => { params = BT.defaultParams(meta); reload(); paramBox.querySelectorAll("input,select").forEach(inp => { const k = inp.id.slice(2); if (inp.type === "checkbox") inp.checked = !!params[k]; else if (inp.tagName === "SELECT") inp.value = params[k]; else { inp.value = params[k]; inp.dispatchEvent(new Event("input")); } }); } }, "Reset to defaults") : null;
 
     // safety report (full check: 300 LEDs, 20 seconds)
     const report = h("div", { class: "report" }, h("div", { class: "head" }, h("span", { class: "dot wait" }), "Checking safety…"));
@@ -677,36 +597,16 @@
           h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/blob/main/CONTRIBUTING.md", target: "_blank", rel: "noopener" }, "GitHub"), "."),
         msgBox);
     }
-    // Play on my lights: inside the pad's page, straight to the lights; elsewhere, open the pad's page here.
-    const lightsBox = h("div", { class: "sendbox", hidden: true });
+    // Play on my lights: opens the pad's page at this pattern (flashing ones ask here first)
     let lightsArmed = false;
-    const lightsBtn = h("button", { class: "btn main", type: "button", onclick: async () => {
-      if (inPad) {
-        if (Lights.text === opts.text) { Lights.stop(true); return; }
-        const r = await fullCheck;
-        if (!r.ok) { toast("This pattern didn't pass its checks, so it can't go on your lights."); return; }
-        if (r.flashing && !lightsArmed) { lightsArmed = true; lightsBtn.textContent = "Contains flashing: tap again to play on your lights"; return; }
-        lightsArmed = false;
-        try { await Lights.play(opts.text, meta.name, params); } catch (e) { toast("Couldn't start it: " + e.message); }
-        return;
-      }
-      lightsBox.hidden = !lightsBox.hidden;
-      if (lightsBox.hidden) return;
-      const addr = h("input", { type: "text", value: store.get("padAddr") || "btl-macropad.local", "aria-label": "Your pad's address" });
-      const go = h("button", { class: "btn", type: "button", onclick: async () => {
-        const a = addr.value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-        if (!/^[a-z0-9.-]+(:\d+)?$/i.test(a)) { toast("That doesn't look like an address. Try btl-macropad.local or the pad's number, like 192.168.1.50."); return; }
-        store.set("padAddr", a);
-        const route = opts.origin === "library" ? "/p/" + meta.id : "/s/" + await BT.encodeShare(opts.text);
-        window.open("http://" + a + "/#patterns" + route, "_blank", "noopener");
-      } }, "Open my pad");
-      put(lightsBox, h("label", {}, "Your BTL Macropad's address"), addr,
-        h("p", { class: "muted", style: "font-size:13px;margin:0" }, "Your pad's page opens at this pattern, ready to play it on your lights. It has to be on the same Wi-Fi as this device. The address is on the pad's page, or try btl-macropad.local."),
-        h("div", { class: "actions" }, go));
+    const lightsBtn = h("button", { class: "btn main", type: "button", title: "Opens your BTL Macropad's page, which plays it on your WLED lights", onclick: async () => {
+      const r = await fullCheck;
+      if (!r.ok) { toast("This pattern didn't pass its checks, so it can't go on your lights."); return; }
+      if (r.flashing && !lightsArmed) { lightsArmed = true; lightsBtn.textContent = "Contains flashing: tap again to play it on your lights"; return; }
+      lightsArmed = false; lightsBtn.textContent = "Play on my lights";
+      const route = opts.origin === "library" ? "/p/" + meta.id : "/s/" + await BT.encodeShare(opts.text);
+      openOnPad("patterns" + route + (r.flashing ? "&ok" : ""));
     } }, "Play on my lights");
-    const paintLightsBtn = () => { lightsArmed = false; lightsBtn.textContent = inPad && Lights.text === opts.text ? "Stop on my lights" : "Play on my lights"; lightsBtn.hidden = inPad && !PAD.on; };
-    paintLightsBtn();
-    Lights.onChange = paintLightsBtn;
     const remix = opts.origin !== "editor" ? h("button", { class: "btn", type: "button", onclick: () => { stopAll(); store.set("draft", opts.text); location.hash = "#/make"; } }, "Open in editor") : null;
 
     const side = h("div", { class: "side" },
@@ -714,7 +614,7 @@
         h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, meta.name),
         h("div", { class: "muted", style: "font-size:14px" }, (meta.author ? "by " + meta.author + " · " : "") + "version " + meta.version + (meta.audio ? " · reacts to music" : "")),
         meta.description ? h("p", {}, meta.description) : null,
-        h("div", { class: "actions" }, lightsBtn, shareBtn, dlBtn, remix, submit), lightsBox, sendBox),
+        h("div", { class: "actions" }, lightsBtn, shareBtn, dlBtn, remix, submit), sendBox),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
       h("div", { class: "panel" }, h("h2", {}, "Safety"), report),
       h("div", { class: "panel" }, h("details", {}, h("summary", {}, "Show the code"), h("pre", { class: "code" }, opts.text))));
@@ -745,6 +645,102 @@
     document.title = item.meta.name + " · BTL Patterns";
   }
 
+  // ------------------------------------------------------------------ light toys
+  /* The BTL Macropad's toys: games and moving lights you play with the pad's dials. These run the pad's
+   * own toy code (toys/toys.wasm), so they move exactly like on a real strip. On your lights they run on
+   * the pad itself, natively, with your real dials: "Play on my lights" just starts that toy there. */
+  const TOY_KIND = { play: "You play it", auto: "Plays by itself", music: "Moves to music", setup: "For setting up" };
+  class ToyPlayer {
+    constructor(canvas, toy, demo) {
+      this.view = new LedView(canvas, { diffuser: prefs.diffuser });
+      this.view.setLayout(BT.makeLayout("strip", toy.N));
+      this.toy = toy; this.demo = demo; this.last = 0; this.next = 0.6; this.t = 0; this.ready = true;
+      players.add(this); startLoop();
+    }
+    tick(now) {
+      if (!this.ready) return;
+      const dt = Math.min(0.1, this.last ? (now - this.last) / 1000 : 1 / 30);
+      if (this.last && now - this.last < 1000 / 40) return;
+      this.last = now; this.t += dt;
+      if (this.demo && this.t > this.next) {                     // previews play themselves: a flick now and then
+        const k = this.toy.mode, s = Math.random() < 0.5 ? -1 : 1;
+        this.toy.turn(s * (2 + Math.floor(Math.random() * 9)));
+        if ([17, 18].includes(k) && Math.random() < 0.6) this.toy.turn2(-s * (3 + Math.floor(Math.random() * 6)));
+        this.next = this.t + 0.8 + Math.random() * 1.6;
+      }
+      this.view.draw(this.toy.step(dt));
+    }
+    stop() { this.ready = false; players.delete(this); }
+  }
+  async function showToys() {
+    setNav("toys"); stopAll();
+    put(app, h("p", { class: "muted" }, "Loading the toys…"));
+    let toys;
+    try { toys = await BTLToys.list(); } catch (e) { put(app, h("div", { class: "banner bad" }, "Couldn't load the toys: " + e.message)); return; }
+    const grid = h("div", { class: "grid" });
+    put(app,
+      h("div", { class: "intro" }, h("div", {},
+        h("h1", {}, "Light toys"),
+        h("p", { class: "muted" }, "Games and moving lights you play with the ", h("a", { href: "https://github.com/BTLtech1/btl-macropad", target: "_blank", rel: "noopener" }, "BTL Macropad"), "'s dials. These run the pad's own toy code, so they move just like on a real strip. Tap one to play it here with your mouse or finger, or press Play on my lights to start it on your pad."))),
+      grid);
+    if (cardObserver) cardObserver.disconnect();
+    cardObserver = new IntersectionObserver(entries => entries.forEach(en => { const c = en.target._card; if (en.isIntersecting) c.start(); else c.stop(); }), { rootMargin: "100px" });
+    for (const t of toys) {
+      const canvas = h("canvas", { "aria-label": "Preview of " + t.name, role: "img" });
+      const card = h("div", { class: "card" }, h("a", { class: "cardlink", href: "#/t/" + t.id }, canvas,
+        h("div", { class: "body" }, h("div", { class: "name" }, h("span", {}, t.name)), h("div", { class: "desc" }, t.how),
+          h("div", { class: "badges" }, h("span", { class: "badge" + (t.kind === "play" ? " ok" : "") }, TOY_KIND[t.kind] || t.kind)))));
+      let pl = null, busy = false;
+      card._card = {
+        async start() { if (pl || busy) return; busy = true; try { pl = new ToyPlayer(canvas, await BTLToys.create(t.mode, 120), true); } catch (e) { log("warn", "Toy preview failed: " + e.message); } busy = false; },
+        stop() { if (pl) { pl.stop(); pl = null; } },
+      };
+      grid.append(card); cardObserver.observe(card);
+    }
+  }
+  function knob(label, onClicks) {
+    const k = h("div", { class: "knob", tabindex: 0, role: "slider", "aria-label": label + ": drag round, scroll, or use the arrow keys" }, h("i"));
+    let g = null, rot = 0;
+    const ang = (e) => { const r = k.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 57.3; };
+    const turn = (n) => { if (!n) return; rot += n * 15; k.style.setProperty("--rot", rot + "deg"); onClicks(n); };
+    k.addEventListener("pointerdown", e => { g = { a: ang(e), acc: 0 }; k.setPointerCapture(e.pointerId); e.preventDefault(); });
+    k.addEventListener("pointermove", e => { if (!g) return; const a = ang(e); let d = a - g.a; g.a = a; if (d > 180) d -= 360; if (d < -180) d += 360; g.acc += d; const n = Math.trunc(g.acc / 15); if (n) { g.acc -= n * 15; turn(n); } });
+    const up = () => { g = null; };
+    k.addEventListener("pointerup", up); k.addEventListener("pointercancel", up);
+    k.addEventListener("wheel", e => { e.preventDefault(); turn(e.deltaY < 0 ? 2 : -2); }, { passive: false });
+    k.addEventListener("keydown", e => { const n = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (n) { e.preventDefault(); turn(n * (e.shiftKey ? 5 : 1)); } });
+    return h("div", { class: "knobbox" }, k, h("div", { class: "muted", style: "font-size:13px" }, label));
+  }
+  async function showToy(id) {
+    setNav("toys"); stopAll();
+    let toys;
+    try { toys = await BTLToys.list(); } catch (e) { put(app, h("div", { class: "banner bad" }, "Couldn't load the toys: " + e.message)); return; }
+    const t = toys.find(x => x.id === id);
+    if (!t) { put(app, h("div", { class: "banner" }, "No toy called \"" + id + "\". ", h("a", { href: "#/toys" }, "All the toys"))); return; }
+    const canvas = h("canvas", { class: "toycanvas", "aria-label": t.name + " on a virtual strip", role: "img" });
+    const ledsSel = h("select", { "aria-label": "LEDs" }, [60, 120, 150, 300].map(n => h("option", { value: n, selected: n === (prefs.toyLeds || 150) }, n + " LEDs")));
+    let pl = null;
+    const start = async () => { if (pl) pl.stop(); pl = new ToyPlayer(canvas, await BTLToys.create(t.mode, +ledsSel.value), false); paintAlt(); };
+    ledsSel.onchange = () => { prefs.toyLeds = +ledsSel.value; savePrefs(); start(); };
+    const altBtn = h("button", { class: "btn", type: "button", onclick: () => { if (pl) { const r = pl.toy.click2(); toast(r === 2 ? "Second dial: switched" : "Second dial: back"); } } }, "Click the second dial");
+    const paintAlt = () => { altBtn.hidden = !(pl && pl.toy.hasAlt()); };
+    const lightsBtn = h("button", { class: "btn main", type: "button", onclick: () => openOnPad("toy/" + t.mode) }, "Play on my lights");
+    put(app, h("p", {}, h("a", { href: "#/toys" }, "← All the toys")),
+      h("div", { class: "detail" },
+        h("div", { class: "stage" }, canvas,
+          h("div", { class: "toybar" }, knob("Toy dial", n => pl && pl.toy.turn(n)), knob("Second dial", n => pl && pl.toy.turn2(n)),
+            h("div", { class: "actions" }, altBtn, h("button", { class: "btn", type: "button", onclick: start }, "Start again"), ledsSel))),
+        h("div", { class: "side" }, h("div", { class: "panel" },
+          h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, t.name),
+          h("div", { class: "muted", style: "font-size:14px" }, TOY_KIND[t.kind] || ""),
+          h("p", {}, t.how),
+          t.kind === "music" ? h("p", { class: "muted" }, "Here it dances to a made-up beat. On your lights it follows what your computer plays, through the BTL Music app.") : null,
+          h("div", { class: "actions" }, lightsBtn),
+          h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Play on my lights opens your pad's page and starts this toy there. On the pad it runs by itself, with your real dials, no browser needed.")))));
+    document.title = t.name + " · BTL toys";
+    try { await start(); } catch (e) { put(app, h("div", { class: "banner bad" }, "Couldn't start the toy: " + e.message)); }
+  }
+
   // A playlist from a link (/l/<seconds>/<id>,<id>,...): what it holds, and a button to start it.
   async function showList(rest) {
     setNav(null); stopAll();
@@ -756,19 +752,13 @@
     const secs = m ? Math.max(10, Math.min(3600, +m[1])) : 60;
     if (!list.length) { put(app, h("div", { class: "banner" }, "This playlist is empty. ", h("a", { href: "#/" }, "Back to the library"))); return; }
     const flashing = list.filter(i => i.flashing).length, withFlash = h("input", { type: "checkbox" });
-    const go = h("button", { class: "btn main", type: "button", onclick: () => {
-      const l = list.filter(i => withFlash.checked || !i.flashing);
-      if (!l.length) { toast("Every one of these flashes. Tick the box to play them."); return; }
-      Lights.playList(l, secs);
-    } }, "Start the playlist on my lights");
+    const go = h("button", { class: "btn main", type: "button", onclick: () => openOnPad("patterns/l/" + secs + "/" + list.map(i => i.meta.id).join(",") + (withFlash.checked ? "&ok" : "")) }, "Play on my lights");
     put(app, h("p", {}, h("a", { href: "#/" }, "← Library")),
       h("h1", {}, "Playlist"),
-      h("p", { class: "muted" }, list.length + " patterns, " + (secs < 60 ? secs + " seconds" : secs / 60 + (secs === 60 ? " minute" : " minutes")) + " each, round and round until you press Stop at the top."),
-      inPad ? (PAD.on ? h("div", { class: "actions" }, go) : h("p", { class: "muted" }, "Waiting for the pad…")) : h("p", {}, "Open this on your BTL Macropad's page to play it on your lights."),
-      inPad && PAD.on && flashing ? h("label", { class: "chk", style: "display:flex;gap:6px;margin-top:8px" }, withFlash, h("span", {}, "Include the " + flashing + " flashing " + (flashing === 1 ? "one" : "ones") + " (skipped otherwise)")) : null,
+      h("p", { class: "muted" }, list.length + " patterns, " + (secs < 60 ? secs + " seconds" : secs / 60 + (secs === 60 ? " minute" : " minutes")) + " each, round and round until you press Stop."),
+      h("div", { class: "actions" }, go),
+      flashing ? h("label", { class: "chk", style: "display:flex;gap:6px;margin-top:8px" }, withFlash, h("span", {}, "Include the " + flashing + " flashing " + (flashing === 1 ? "one" : "ones") + " (skipped otherwise)")) : null,
       h("ol", {}, list.map(i => h("li", {}, h("a", { href: "#/p/" + i.meta.id }, i.meta.name), i.flashing ? " ⚠ flashing" : ""))));
-    if (inPad && !PAD.on) Lights.onChange = () => { if (PAD.on && location.hash.startsWith("#/l/")) showList(rest); };
-    else Lights.onChange = null;
   }
 
   // A pattern from a link: check it first; only play right away if it passes.
@@ -887,7 +877,7 @@
         li("To get it into the library, press ", h("b", {}, "Send to BTL for the library"), ". Give it a name and, if you like, your name. It goes to BTL for review, without an account where this site has that set up, or as a GitHub issue."),
       ),
       h("h2", { style: "margin-top:24px" }, "Playing a pattern on your lights"),
-      h("p", {}, "A website can't reach the lights on your home network, so patterns reach your lights through a ", h("a", { href: "https://github.com/BTLtech1/btl-macropad", target: "_blank", rel: "noopener" }, "BTL Macropad"), ". Press ", h("b", {}, "Play on my lights"), " and enter your pad's address: its own page opens at the pattern. Or open your pad's page and choose ", h("b", {}, "Patterns"), ". The pattern still runs sealed off in your browser; the pad only receives the colours and passes them to your WLED lights. Keep that page open while it plays."),
+      h("p", {}, "A website can't reach the lights on your home network, so patterns reach your lights through a ", h("a", { href: "https://github.com/BTLtech1/btl-macropad", target: "_blank", rel: "noopener" }, "BTL Macropad"), ". Press ", h("b", {}, "Play on my lights"), " and enter your pad's address once: the pad's own page opens and plays it. The pattern still runs sealed off, in that page; the pad only receives the colours and passes them to your WLED lights. Keep that page open while it plays. Light toys are different: they run on the pad itself, so Play on my lights just starts them there."),
       h("h2", { style: "margin-top:24px" }, "Coming next"),
       h("ul", {},
         li("Play patterns on your lights from the BTL Music app on a computer, in the background."),
@@ -934,6 +924,8 @@
     if (hash.startsWith("/p/")) showPattern(decodeURIComponent(hash.slice(3)));
     else if (hash.startsWith("/s/")) showShared(hash.slice(3));
     else if (hash.startsWith("/l/")) showList(hash.slice(3));
+    else if (hash === "/toys") showToys();
+    else if (hash.startsWith("/t/")) showToy(decodeURIComponent(hash.slice(3)));
     else if (hash === "/make") showMake();
     else if (hash === "/about") showAbout();
     else showLibrary();

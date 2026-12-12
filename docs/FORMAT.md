@@ -3,7 +3,7 @@
 Light patterns for LED strips that you can preview on a virtual strip, check for safety, and share as a file or a link.
 
 - **Live page:** https://btlstudios.org/patterns/ (also at https://btltech1.github.io/btl-macropad/patterns/)
-- **Version:** page 0.7.0, engine 0.3.0, pattern format 1 (shown at the bottom of the page)
+- **Version:** page 0.8.0, engine 0.3.0, pattern format 1 (shown at the bottom of the page)
 
 ## What's in `site/`
 

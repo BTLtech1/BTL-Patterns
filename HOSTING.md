@@ -4,7 +4,7 @@ Notes for the website that shows the library (btlstudios.org/patterns, and the c
 
 ## What to publish
 
-Copy the **`site/`** folder as is to the path you want (for example `/patterns/`). Every link inside it is relative, so any path works.
+Copy the **`site/`** folder as is (including `player.html` and `toys/`) to the path you want (for example `/patterns/`). Every link inside it is relative, so any path works.
 
 ```bash
 git clone --depth 1 https://github.com/BTLtech1/BTL-Patterns patterns-src
