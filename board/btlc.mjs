@@ -8,7 +8,7 @@
 // The format and the opcode and helper numbers must match btlvm.h (FORMAT, OP, HELPERS below).
 import { parse } from "./vendor/acorn.mjs";
 
-export const FORMAT = 1;
+export const FORMAT = 2;
 
 // Opcodes. Stores and sets leave the stored value on the stack (the translator pops it when unused).
 export const OP = Object.fromEntries([
@@ -17,7 +17,66 @@ export const OP = Object.fromEntries([
   "BAND", "BOR", "BXOR", "SHL", "SHR", "USHR", "BNOT", "JMP", "JF", "JT", "JFK", "JTK", "CALL", "CALLB",
   "RET", "RETV", "POP", "DUP", "DUP2", "NEWARR", "NEWARRN", "NEWREC", "PUSH", "APOP", "REMOVEAT",
   "INSERTAT", "SPLICE", "DELETE", "FILL", "INDEXOF", "INCLUDES", "SETLEN",
+  // pairs fused by the tidy-up pass (optimize below), so the player does one step instead of two
+  "STORELP", "STOREGP", "LOADGF", "LOADLF", "KADD", "KSUB", "KMUL", "KDIV", "LOADL2",
+  "JFLT", "JFLE", "JFGT", "JFGE", "JFEQ", "JFNE", "SETFP", "SETIDXP",
 ].map((n, i) => [n, i]));
+
+// Bytes after each opcode (NEWREC: 1 + 2 per field). Must match btlvm.h.
+const OPLEN = (() => {
+  const L = {}; for (const n of Object.keys(OP)) L[n] = 0;
+  Object.assign(L, { PUSHK: 2, PUSHSYM: 2, LOADG: 2, STOREG: 2, LOADL: 1, STOREL: 1, GETF: 3, SETF: 3, JMP: 2, JF: 2, JT: 2,
+    JFK: 2, JTK: 2, CALL: 3, CALLB: 2, NEWARR: 1, STORELP: 1, STOREGP: 2, LOADGF: 5, LOADLF: 4, KADD: 2, KSUB: 2, KMUL: 2,
+    KDIV: 2, LOADL2: 2, JFLT: 2, JFLE: 2, JFGT: 2, JFGE: 2, JFEQ: 2, JFNE: 2, SETFP: 3 });
+  return L;
+})();
+const OPNAME = Object.fromEntries(Object.entries(OP).map(([n, i]) => [i, n]));
+const JUMPS = new Set(["JMP", "JF", "JT", "JFK", "JTK", "JFLT", "JFLE", "JFGT", "JFGE", "JFEQ", "JFNE"]);
+const instrLen = (code, at) => { const n = OPNAME[code[at]]; return 1 + (n === "NEWREC" ? 1 + 2 * code[at + 1] : OPLEN[n]); };
+
+// Tidy-up pass over one function's code: fuses common pairs (load a field, add a constant, store and
+// drop, compare and jump...) into one instruction, then lays the code out again and fixes the jumps.
+// A pair is only fused when nothing jumps to its second half.
+function optimize(code) {
+  const ins = [];
+  for (let at = 0; at < code.length;) { const n = instrLen(code, at); ins.push({ at, op: OPNAME[code[at]], b: code.slice(at + 1, at + n) }); at += n; }
+  const rel16 = (b, i = 0) => { const v = b[i] | (b[i + 1] << 8); return v & 0x8000 ? v - 0x10000 : v; };
+  for (const x of ins) if (JUMPS.has(x.op)) x.target = x.at + 1 + x.b.length + rel16(x.b);
+  const targets = new Set(ins.filter(x => x.target !== undefined).map(x => x.target));
+  const CMP = { LT: "JFLT", LE: "JFLE", GT: "JFGT", GE: "JFGE", EQ: "JFEQ", NE: "JFNE" };
+  const KOP = { ADD: "KADD", SUB: "KSUB", MUL: "KMUL", DIV: "KDIV" };
+  const out = [];
+  for (let i = 0; i < ins.length; i++) {
+    const a = ins[i], b = ins[i + 1];
+    if (b && !targets.has(b.at)) {
+      let f = null;
+      if (a.op === "STOREL" && b.op === "POP") f = { op: "STORELP", b: a.b };
+      else if (a.op === "STOREG" && b.op === "POP") f = { op: "STOREGP", b: a.b };
+      else if (a.op === "SETF" && b.op === "POP") f = { op: "SETFP", b: a.b };
+      else if (a.op === "SETIDX" && b.op === "POP") f = { op: "SETIDXP", b: [] };
+      else if (a.op === "LOADG" && b.op === "GETF") f = { op: "LOADGF", b: [...a.b, ...b.b] };
+      else if (a.op === "LOADL" && b.op === "GETF") f = { op: "LOADLF", b: [...a.b, ...b.b] };
+      else if (a.op === "PUSHK" && KOP[b.op]) f = { op: KOP[b.op], b: a.b };
+      else if (a.op === "LOADL" && b.op === "LOADL") f = { op: "LOADL2", b: [...a.b, ...b.b] };
+      else if (CMP[a.op] && b.op === "JF") f = { op: CMP[a.op], b: b.b, target: b.target };
+      else if (a.op === "POP" && (b.op === "RET")) f = { op: "RET", b: [] };
+      if (f) { f.at = a.at; out.push(f); i++; continue; }
+    }
+    out.push(a);
+  }
+  const where = new Map(); let pos = 0;
+  for (const x of out) { where.set(x.at, pos); x.newAt = pos; pos += 1 + x.b.length; }
+  const res = new Uint8Array(pos);
+  for (const x of out) {
+    res[x.newAt] = OP[x.op]; const bytes = Array.from(x.b);
+    if (x.target !== undefined) {
+      if (!where.has(x.target)) throw new Fail(null, "Internal: a jump lost its target");
+      const r = where.get(x.target) - (x.newAt + 3); bytes[0] = r & 255; bytes[1] = (r >> 8) & 255;
+    }
+    res.set(bytes, x.newAt + 1);
+  }
+  return res;
+}
 
 // Helpers the player provides, in this order (CALLB index). Math.* map to the same table.
 export const HELPERS = ["rgb", "hsv", "set", "setHSV", "add", "addHSV", "get", "fade", "clear", "clamp", "mix",
@@ -117,6 +176,7 @@ export function compileBoard(body, opts = {}) {
       for (const st of node) stmt(st);
       op("RET");
     }
+    if (!opts.noOptimize) { const tidy = optimize(code.slice(offset)); code.length = offset; for (const x of tidy) code.push(x); }
     fnTable.push({ name, nparams, nlocals: F.nlocals, offset });
     F = null;
   }
@@ -302,7 +362,7 @@ export function compileBoard(body, opts = {}) {
         expr(e.object);
         if (e.computed) { expr(e.property); op("GETIDX"); }
         else if (e.property.name === "length") op("LEN");
-        else { op("GETF"); u16(sym(e.property.name)); }
+        else { op("GETF"); u16(sym(e.property.name)); emit(255); }
         if (!want) op("POP"); return;
       }
       case "CallExpression": call(e, want); return;
@@ -348,8 +408,8 @@ export function compileBoard(body, opts = {}) {
       expr(L.obj); expr(e.right); op("SETLEN");
     } else if (L.kind === "field") {
       expr(L.obj);
-      if (opn) { op("DUP"); op("GETF"); u16(L.id); expr(e.right); op(BIN[opn]); } else expr(e.right);
-      op("SETF"); u16(L.id);
+      if (opn) { op("DUP"); op("GETF"); u16(L.id); emit(255); expr(e.right); op(BIN[opn]); } else expr(e.right);
+      op("SETF"); u16(L.id); emit(255);
     } else {
       expr(L.obj); expr(L.key);
       if (opn) { op("DUP2"); op("GETIDX"); expr(e.right); op(BIN[opn]); } else expr(e.right);
@@ -364,7 +424,7 @@ export function compileBoard(body, opts = {}) {
     if (L.kind === "len") err(e, "On boards, set .length directly (list.length = n)");
     const bump = () => { op("PUSHK"); u16(k(1)); op(d > 0 ? "ADD" : "SUB"); };
     if (L.kind === "var") { load(L.v); bump(); store(L.v); }
-    else if (L.kind === "field") { expr(L.obj); op("DUP"); op("GETF"); u16(L.id); bump(); op("SETF"); u16(L.id); }
+    else if (L.kind === "field") { expr(L.obj); op("DUP"); op("GETF"); u16(L.id); emit(255); bump(); op("SETF"); u16(L.id); emit(255); }
     else { expr(L.obj); expr(L.key); op("DUP2"); op("GETIDX"); bump(); op("SETIDX"); }
     if (!want) { op("POP"); return; }
     if (!e.prefix) { op("PUSHK"); u16(k(1)); op(d > 0 ? "SUB" : "ADD"); }

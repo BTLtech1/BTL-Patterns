@@ -104,5 +104,14 @@ avoids something that behaves differently on a board.
 - `btlvm.h` is self-contained; copy it as is (the pad keeps a copy in `BTL_Macropad/btlvm.h`).
 - Its internal macros are prefixed `BTLVM_`. An earlier version used `BIN`, which Arduino already
   defines (`Serial.print(x, BIN)`); it silently replaced and then removed Arduino's. Keep the prefix.
+- The player checks board code once when it's loaded: every instruction complete, every name, constant,
+  variable and function real, every jump landing on an instruction in the same function, and the most
+  stack each function can need. The main loop then runs without per-step checks. A fuzz test
+  (`board/host/fuzz.cpp`, run by the tests with memory checking on) feeds it thousands of damaged files:
+  they must be refused or run safely, never crash. Keep it passing.
+- The per-frame limit counts loop rounds and function calls (straight-line code can't run long on its
+  own), 200 000 by default.
+- The translator fuses common pairs of steps into one (load a field, add a constant, compare and jump...).
+  Fusing only happens where nothing jumps into the middle of the pair.
 - The player needs about 6.5 KB for itself (on 32-bit chips) plus an area you give it for lists and records (the pad's test
   uses 64 KB). It allocates nothing else.

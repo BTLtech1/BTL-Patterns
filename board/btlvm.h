@@ -18,13 +18,15 @@
 
 namespace btl {
 
-static const uint8_t FORMAT = 1;
+static const uint8_t FORMAT = 2;
 enum Op : uint8_t {
   NOP, PUSHK, PUSHNULL, PUSHSYM, LOADG, STOREG, LOADL, STOREL, GETIDX, SETIDX,
   GETF, SETF, LEN, ADD, SUB, MUL, DIV, MOD, NEG, NOT, LT, LE, GT, GE, EQ, NE,
   BAND, BOR, BXOR, SHL, SHR, USHR, BNOT, JMP, JF, JT, JFK, JTK, CALL, CALLB,
   RET, RETV, POP, DUP, DUP2, NEWARR, NEWARRN, NEWREC, PUSH, APOP, REMOVEAT,
   INSERTAT, SPLICE, DELETE, FILL, INDEXOF, INCLUDES, SETLEN,
+  STORELP, STOREGP, LOADGF, LOADLF, KADD, KSUB, KMUL, KDIV, LOADL2,     // pairs the translator fuses
+  JFLT, JFLE, JFGT, JFGE, JFEQ, JFNE, SETFP, SETIDXP, OP_COUNT,
 };
 enum Helper : uint8_t {
   H_RGB, H_HSV, H_SET, H_SETHSV, H_ADD, H_ADDHSV, H_GET, H_FADE, H_CLEAR, H_CLAMP, H_MIX,
@@ -45,6 +47,7 @@ static inline bool isBoxed(V v) { return (v & 0xFF800000u) == BOX && (v & 0x007F
 static inline uint32_t tagOf(V v) { return isBoxed(v) ? (v >> 20) & 7 : 0; }
 static inline V box(uint32_t tag, uint32_t payload) { return BOX | (tag << 20) | (payload & 0xFFFFF); }
 static const V NUL = BOX | (T_NULL << 20);
+static const V ZERO = 0x00000000u, ONE = 0x3F800000u;   // 0.0f and 1.0f
 
 // Palettes, same table as site/engine/btlfx-core.js (position, r, g, b; 0..255)
 static const uint8_t PAL_DATA[] = {
@@ -62,8 +65,8 @@ static const uint8_t PAL_DATA[] = {
 static const uint16_t PAL_START[] = {0, 20, 72, 100, 128, 144, 180, 204, 232, 252, 272};
 static const int PAL_COUNT = 10;
 
-struct Fn { uint8_t nparams, nlocals; uint32_t offset; };
-struct Frame { uint32_t ret; uint16_t bp; uint16_t fn; };
+struct Fn { uint8_t nparams, nlocals, maxStack; uint32_t offset; };
+struct Frame { const uint8_t* ret; uint16_t bp; uint16_t fn; };
 
 class Vm {
  public:
@@ -72,7 +75,7 @@ class Vm {
   int N = 0;
   const char* error = nullptr;  // set when something went wrong; the pattern stops
   uint32_t lastSteps = 0, maxSteps = 0;
-  uint32_t stepLimit = 600000;  // per call into the pattern (a frame); past it the pattern is stopped
+  uint32_t stepLimit = 200000;  // loop rounds + function calls per call into the pattern; past it the pattern is stopped
 
   void begin(uint32_t* arena, uint32_t words) { heap = arena; heapWords = words; reset(); }
 
@@ -83,18 +86,33 @@ class Vm {
     if (p[4] != FORMAT) return fail("Board code from a different version");
     if (p[5] != H_COUNT) return fail("Board code from a different player version");
     p += 6;
-    nConst = rd16(p); constP = p; p += 4u * nConst;
-    if (p > end) return fail("Board code is cut short");
+    auto has = [&](uint32_t n) { return (uint32_t)(end - p) >= n; };   // every read checks there's enough file left
+    if (!has(2)) return fail("Board code is cut short");
+    nConst = rd16(p); constP = p;
+    if (!has(4u * nConst + 2)) return fail("Board code is cut short");
+    p += 4u * nConst;
     nSym = rd16(p); symP = p;
-    for (uint32_t i = 0; i < nSym; i++) { if (p >= end) return fail("Board code is cut short"); p += 1 + *p; }
+    for (uint32_t i = 0; i < nSym; i++) { if (!has(1) || !has(1u + *p)) return fail("Board code is cut short"); p += 1 + *p; }
+    if (!has(4)) return fail("Board code is cut short");
     nGlobals = rd16(p);
     nFns = rd16(p);
-    if (nFns > MAX_FNS) return fail("Too many functions");
-    for (uint32_t i = 0; i < nFns; i++) { fns[i].nparams = p[0]; fns[i].nlocals = p[1]; p += 2; fns[i].offset = rd32(p); }
+    if (nFns > MAX_FNS || nFns == 0) return fail("Too many functions");
+    if (nGlobals < 5) return fail("Bad board code");
+    if (!has(6u * nFns + 8 + 4)) return fail("Board code is cut short");
+    for (uint32_t i = 0; i < nFns; i++) { fns[i].nparams = p[0]; fns[i].nlocals = p[1]; fns[i].maxStack = 0; p += 2; fns[i].offset = rd32(p); }
     for (int i = 0; i < 4; i++) entry[i] = rd16(p);
-    codeLen = rd32(p); code = p;
-    if (p + codeLen > end) return fail("Board code is cut short");
-    for (uint32_t i = 0; i < nFns; i++) if (fns[i].offset >= codeLen) return fail("Bad function table");
+    codeLen = rd32(p);
+    if (!codeLen || !has(codeLen) || codeLen > 0xFFFF) return fail("Board code is cut short");
+    for (uint32_t i = 0; i < nFns; i++) if (fns[i].offset >= codeLen || (i && fns[i].offset <= fns[i - 1].offset)) return fail("Bad function table");
+    for (int i = 0; i < 4; i++) if (entry[i] != 0xFFFF && entry[i] >= nFns) return fail("Bad function table");
+    // constants and code go into RAM: faster than flash, and the code keeps field-position notes
+    uint32_t ko = allocCells(nConst ? nConst : 1), co = allocCells((codeLen + 3) / 4);
+    if (!ko || !co) return false;
+    memcpy(heap + ko, constP, 4u * nConst); konsts = heap + ko;
+    memcpy(heap + co, p, codeLen); code = reinterpret_cast<uint8_t*>(heap + co);
+    uint32_t tmpWords = (3 * codeLen + 8) / 4;                 // scratch for the check, given back after
+    if (top + tmpWords > heapWords) return fail("Out of memory (board code too big for this board)");
+    if (!verify(reinterpret_cast<uint8_t*>(heap + top))) return false;
     globals = allocCells(nGlobals);
     if (!globals) return false;
     for (uint32_t i = 0; i < nGlobals; i++) heap[globals + i] = NUL;
@@ -151,15 +169,15 @@ class Vm {
     if (error) return false;
     time = t;
     if (entry[1] != 0xFFFF) {
-      push(num(dt)); push(num(t)); if (!run(entry[1], 2)) return false;
+      stack[sp++] = num(dt); stack[sp++] = num(t); if (!run(entry[1], 2)) return false;
     } else {
-      if (entry[3] != 0xFFFF) { push(num(dt)); push(num(t)); if (!run(entry[3], 2)) return false; }
+      if (entry[3] != 0xFFFF) { stack[sp++] = num(dt); stack[sp++] = num(t); if (!run(entry[3], 2)) return false; }
       if (entry[2] != 0xFFFF) {
         V ax = layX, ay = layY;
         uint32_t steps = 0;
         for (int i = 0; i < N; i++) {
           cur = i;
-          push(num((float)i)); push(arrGet(ax, i)); push(arrGet(ay, i));
+          stack[sp++] = num((float)i); stack[sp++] = arrGet(ax, i); stack[sp++] = arrGet(ay, i);
           if (!run(entry[2], 3)) return false;
           steps += lastSteps;
         }
@@ -178,7 +196,7 @@ class Vm {
   uint32_t handles[MAX_OBJ]; uint16_t nObj = 0;
   bool loaded = false;
   uint32_t nConst = 0, nSym = 0, nGlobals = 0, nFns = 0, codeLen = 0;
-  const uint8_t *constP = nullptr, *symP = nullptr, *code = nullptr;
+  const uint8_t *constP = nullptr, *symP = nullptr; uint8_t* code = nullptr; const V* konsts = nullptr;
   Fn fns[MAX_FNS]; uint16_t entry[4];
   uint32_t globals = 0;
   V layX = NUL, layY = NUL;   // LED positions (kept here: the pattern may never name layout.x)
@@ -192,7 +210,6 @@ class Vm {
   static uint16_t rd16(const uint8_t*& p) { uint16_t v = p[0] | (p[1] << 8); p += 2; return v; }
   static uint32_t rd32(const uint8_t*& p) { uint32_t v = p[0] | (p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); p += 4; return v; }
   V& G(uint16_t i) { return heap[globals + i]; }
-  V konst(uint16_t i) { V v; memcpy(&v, constP + 4u * i, 4); return v; }
   int findSym(const char* s) {
     const uint8_t* p = symP; size_t n = strlen(s);
     for (uint32_t i = 0; i < nSym; i++) { if (p[0] == n && memcmp(p + 1, s, n) == 0) return (int)i; p += 1 + p[0]; }
@@ -255,12 +272,11 @@ class Vm {
   void setField(V r, const char* name, V v) { int s = findSym(name); if (s >= 0 && kindOf(r) == 2) setFieldId(r, (uint32_t)s, v); }
   V field(V r, const char* name) { int s = findSym(name); if (s < 0 || kindOf(r) != 2) return NUL; V* p = fieldSlot(r, (uint32_t)s); return p ? *p : NUL; }
 
-  // ---- the stack
-  inline void push(V v) { if (sp < STACK) stack[sp++] = v; else fail("Too deep (stack)"); }
-  inline V pop() { return sp > 0 ? stack[--sp] : NUL; }
-  static inline float nf(V v) { uint32_t t = tagOf(v); return t == 0 ? fl(v) : (t == T_NULL ? 0.0f : NAN); }
+  // ---- values as numbers: plain numbers fast; null counts as 0, anything else as NaN (like JavaScript)
+  static inline float nf(V v) { if ((v & 0xFF800000u) != BOX) return fl(v); uint32_t t = tagOf(v); return t == 0 ? fl(v) : (t == T_NULL ? 0.0f : NAN); }
   static inline bool truthy(V v) { uint32_t t = tagOf(v); if (t == 0) { float f = fl(v); return f != 0 && f == f; } return t != T_NULL; }
   static inline int32_t toI32(float f) {
+    if (f > -2147483648.0f && f < 2147483648.0f) return (int32_t)f;   // the usual case: no double maths
     if (!(f == f) || isinf(f)) return 0;
     double d = f < 0 ? ceil((double)f) : floor((double)f);
     d = fmod(d, 4294967296.0); if (d < 0) d += 4294967296.0;
@@ -350,182 +366,321 @@ class Vm {
     return NUL;
   }
 
+  // ---- checking the code once, when it's loaded ----
+  // Every instruction must be whole, use real constants, names, globals, locals, functions and helpers,
+  // and every jump must land on the start of an instruction in the same function. It also works out the
+  // most stack each function can need, so the interpreter itself doesn't check each step.
+  static int opLen(const uint8_t* c) {
+    switch (c[0]) {
+      case PUSHK: case PUSHSYM: case LOADG: case STOREG: case JMP: case JF: case JT: case JFK: case JTK: case CALLB:
+      case STOREGP: case KADD: case KSUB: case KMUL: case KDIV: case LOADL2: case JFLT: case JFLE: case JFGT: case JFGE:
+      case JFEQ: case JFNE: return 3;
+      case LOADL: case STOREL: case NEWARR: case STORELP: return 2;
+      case GETF: case SETF: case CALL: case SETFP: return 4;
+      case LOADLF: return 5;
+      case LOADGF: return 6;
+      case NEWREC: return 2 + 2 * c[1];
+      default: return c[0] < OP_COUNT ? 1 : 0;
+    }
+  }
+  static bool isJump(uint8_t o) { return o == JMP || o == JF || o == JT || o == JFK || o == JTK || (o >= JFLT && o <= JFNE); }
+  bool verify(uint8_t* tmp) {   // tmp: codeLen bytes (marks), then 2*codeLen bytes (stack depth at each instruction)
+    int16_t* depth = reinterpret_cast<int16_t*>(tmp + ((codeLen + 1) & ~1u));
+    for (uint32_t f = 0; f < nFns; f++) {
+      uint32_t start = fns[f].offset, end = f + 1 < nFns ? fns[f + 1].offset : codeLen;
+      if (end <= start || end > codeLen) return fail("Bad function table");
+      if (fns[f].nparams > fns[f].nlocals) return fail("Bad function table");
+      // 1: instruction starts and their operands
+      for (uint32_t ip = start; ip < end;) {
+        const uint8_t* c = code + ip; int n = opLen(c);
+        if (!n || ip + n > end) return fail("Bad instruction in board code");
+        tmp[ip] = 1; for (int k = 1; k < n; k++) tmp[ip + k] = 0;
+        uint16_t a16 = n >= 3 ? (uint16_t)(c[1] | (c[2] << 8)) : 0;
+        switch (c[0]) {
+          case PUSHK: case KADD: case KSUB: case KMUL: case KDIV: if (a16 >= nConst) return fail("Bad constant"); break;
+          case PUSHSYM: case GETF: case SETF: case SETFP: if (a16 >= nSym) return fail("Bad name"); break;
+          case LOADG: case STOREG: case STOREGP: if (a16 >= nGlobals) return fail("Bad global"); break;
+          case LOADGF: if (a16 >= nGlobals || (uint16_t)(c[3] | (c[4] << 8)) >= nSym) return fail("Bad global"); break;
+          case LOADL: case STOREL: case STORELP: if (c[1] >= fns[f].nlocals) return fail("Bad local"); break;
+          case LOADLF: if (c[1] >= fns[f].nlocals || (uint16_t)(c[2] | (c[3] << 8)) >= nSym) return fail("Bad local"); break;
+          case LOADL2: if (c[1] >= fns[f].nlocals || c[2] >= fns[f].nlocals) return fail("Bad local"); break;
+          case CALL: if (a16 >= nFns) return fail("Bad function"); break;
+          case CALLB: if (c[1] >= H_COUNT) return fail("Bad helper"); break;
+          case NEWREC: for (int k = 0; k < c[1]; k++) if ((uint16_t)(c[2 + 2 * k] | (c[3 + 2 * k] << 8)) >= nSym) return fail("Bad name"); break;
+        }
+        ip += n;
+      }
+      // 2: jumps land on instructions; stack depth is the same whichever way the code gets somewhere
+      for (uint32_t ip = start; ip < end; ip++) depth[ip] = -1;
+      uint32_t work[64]; int nw = 0; work[nw++] = start; depth[start] = 0;
+      int maxD = 0;
+      while (nw) {
+        uint32_t ip = work[--nw];
+        while (true) {
+          const uint8_t* c = code + ip; int n = opLen(c), d = depth[ip], pops = 0, pushes = 0;
+          bool falls = true; int32_t target = -1; int tdepth = 0;
+          switch (c[0]) {
+            case NOP: break;
+            case PUSHK: case PUSHNULL: case PUSHSYM: case LOADG: case LOADL: case LOADGF: case LOADLF: pushes = 1; break;
+            case LOADL2: pushes = 2; break;
+            case STOREG: case STOREL: case GETF: case LEN: case NEG: case NOT: case BNOT: case NEWARRN: case APOP:
+            case KADD: case KSUB: case KMUL: case KDIV: pops = 1; pushes = 1; break;
+            case STOREGP: case STORELP: case POP: pops = 1; break;
+            case GETIDX: case SETF: case ADD: case SUB: case MUL: case DIV: case MOD: case LT: case LE: case GT: case GE:
+            case EQ: case NE: case BAND: case BOR: case BXOR: case SHL: case SHR: case USHR: case PUSH: case REMOVEAT:
+            case FILL: case INDEXOF: case INCLUDES: case SETLEN: pops = 2; pushes = 1; break;
+            case SETFP: pops = 2; break;
+            case SETIDX: case INSERTAT: case SPLICE: case DELETE: pops = 3; pushes = 1; break;
+            case SETIDXP: pops = 3; break;
+            case DUP: pops = 1; pushes = 2; break;
+            case DUP2: pops = 2; pushes = 4; break;
+            case CALL: pops = c[3]; pushes = 1; break;
+            case CALLB: pops = c[2]; pushes = 1; break;
+            case NEWARR: case NEWREC: pops = c[1]; pushes = 1; break;
+            case RET: falls = false; break;
+            case RETV: pops = 1; falls = false; break;
+            case JMP: falls = false; break;
+            case JF: case JT: pops = 1; break;
+            case JFK: case JTK: pops = 1; break;   // jumping keeps the value; going on drops it
+            case JFLT: case JFLE: case JFGT: case JFGE: case JFEQ: case JFNE: pops = 2; break;
+            default: return fail("Bad instruction in board code");
+          }
+          if (d < pops) return fail("Bad board code (stack)");
+          int nd = d - pops + pushes;
+          if (nd > maxD) maxD = nd;
+          if (isJump(c[0])) {
+            target = (int32_t)(ip + 3) + (int16_t)(c[1] | (c[2] << 8));
+            tdepth = (c[0] == JFK || c[0] == JTK) ? d : nd;
+            if (target < (int32_t)start || target >= (int32_t)end || !tmp[target]) return fail("Bad jump in board code");
+            if (depth[target] < 0) { if (nw >= 64) return fail("Board code too tangled"); depth[target] = (int16_t)tdepth; work[nw++] = (uint32_t)target; }
+            else if (depth[target] != tdepth) return fail("Bad board code (stack)");
+          }
+          if (!falls) break;
+          ip += n;
+          if (ip >= end) return fail("Board code runs off the end of a function");
+          if (depth[ip] >= 0) { if (depth[ip] != nd) return fail("Bad board code (stack)"); break; }
+          depth[ip] = (int16_t)nd;
+        }
+      }
+      if (maxD + fns[f].nlocals > STACK - 8) return fail("A function needs too much room");
+      fns[f].maxStack = (uint8_t)(maxD > 255 ? 255 : maxD);
+    }
+    return true;
+  }
+
   // ---- the interpreter: runs function `fi` with `argc` arguments already on the stack
   bool run(uint16_t fi, int argc) {
     if (fi >= nFns) return fail("Bad function");
-    int baseFp = fp; uint32_t steps = 0;
-    if (!enter(fi, argc, 0xFFFFFFFFu)) return false;
-    uint32_t ip = fns[fi].offset;
-    const uint8_t* C = code;
-#define BTLVM_U16() (ip += 2, (uint16_t)(C[ip - 2] | (C[ip - 1] << 8)))
-#define BTLVM_I16() (ip += 2, (int16_t)(C[ip - 2] | (C[ip - 1] << 8)))
-#define BTLVM_BIN(expr) { float b_ = nf(pop()), a_ = nf(pop()); push(num(expr)); break; }
-#define BTLVM_CMP(expr) { float b_ = nf(pop()), a_ = nf(pop()); push(num((expr) ? 1.0f : 0.0f)); break; }
-#define BTLVM_IBIN(expr) { int32_t b_ = toI32(nf(pop())), a_ = toI32(nf(pop())); push(num((float)(expr))); break; }
+    int baseFp = fp;
+    if (!enter(fi, argc, nullptr)) return false;
+    const uint8_t* ip = code + fns[fi].offset;
+    V* S = stack + sp;                       // stack top (next free slot)
+    V* Lc = stack + frames[fp - 1].bp;       // this call's locals
+    uint32_t budget = stepLimit;             // loop rounds and calls allowed in this call
+#define BTLVM_U16(o) ((uint16_t)(ip[o] | (ip[(o) + 1] << 8)))
+#define BTLVM_I16(o) ((int16_t)(ip[o] | (ip[(o) + 1] << 8)))
+#define BTLVM_JUMP(len) { int16_t d_ = BTLVM_I16(1); ip += (len) + d_; if (d_ < 0 && !--budget) goto slow; continue; }
+#define BTLVM_BIN(expr) { float b_ = nf(S[-1]), a_ = nf(S[-2]); S[-2] = num(expr); S--; ip += 1; continue; }
+#define BTLVM_KBIN(expr) { float b_ = fl(K[BTLVM_U16(1)]), a_ = nf(S[-1]); S[-1] = num(expr); ip += 3; continue; }
+#define BTLVM_CMP(expr) { float b_ = nf(S[-1]), a_ = nf(S[-2]); S[-2] = (expr) ? ONE : ZERO; S--; ip += 1; continue; }
+#define BTLVM_JCMP(expr) { float b_ = nf(S[-1]), a_ = nf(S[-2]); S -= 2; if (!(expr)) BTLVM_JUMP(3); ip += 3; continue; }
+#define BTLVM_IBIN(expr) { int32_t b_ = toI32(nf(S[-1])), a_ = toI32(nf(S[-2])); S[-2] = num((float)(expr)); S--; ip += 1; continue; }
+#define BTLVM_SYNC() (sp = (int)(S - stack))
+    const V* K = konsts;
     while (true) {
-      if (error) return false;
-      if (++steps > stepLimit) { lastSteps = steps; return fail("Too slow: the pattern took too many steps in one frame"); }
-      if (ip >= codeLen) return fail("Ran off the end of the code");
-      uint8_t o = C[ip++];
-      switch (o) {
-        case NOP: break;
-        case PUSHK: push(konst(BTLVM_U16())); break;
-        case PUSHNULL: push(NUL); break;
-        case PUSHSYM: push(box(T_SYM, BTLVM_U16())); break;
-        case LOADG: { uint16_t g = BTLVM_U16(); push(g < nGlobals ? G(g) : NUL); break; }
-        case STOREG: { uint16_t g = BTLVM_U16(); if (g < nGlobals && sp) G(g) = stack[sp - 1]; break; }
-        case LOADL: { uint8_t l = C[ip++]; push(stack[frames[fp - 1].bp + l]); break; }
-        case STOREL: { uint8_t l = C[ip++]; if (sp) stack[frames[fp - 1].bp + l] = stack[sp - 1]; break; }
+      switch (*ip) {
+        case NOP: ip += 1; continue;
+        case PUSHK: *S++ = K[BTLVM_U16(1)]; ip += 3; continue;
+        case PUSHNULL: *S++ = NUL; ip += 1; continue;
+        case PUSHSYM: *S++ = box(T_SYM, BTLVM_U16(1)); ip += 3; continue;
+        case LOADG: *S++ = G(BTLVM_U16(1)); ip += 3; continue;
+        case STOREG: G(BTLVM_U16(1)) = S[-1]; ip += 3; continue;
+        case STOREGP: G(BTLVM_U16(1)) = *--S; ip += 3; continue;
+        case LOADL: *S++ = Lc[ip[1]]; ip += 2; continue;
+        case LOADL2: S[0] = Lc[ip[1]]; S[1] = Lc[ip[2]]; S += 2; ip += 3; continue;
+        case STOREL: Lc[ip[1]] = S[-1]; ip += 2; continue;
+        case STORELP: Lc[ip[1]] = *--S; ip += 2; continue;
         case GETIDX: {
-          V k = pop(), a = pop();
-          if (tagOf(a) != T_REF) { if (a == NUL) return fail("Reading from null (a list or record that isn't there)"); push(NUL); break; }
-          if (kindOf(a) != 1) return fail("[...] on a record: use .name on boards");
-          float f = nf(k); int i = (int)f; push((float)i == f ? arrGet(a, i) : NUL); break;
+          V k = S[-1], a = S[-2];
+          if (kindOf(a) != 1) { if (a == NUL) { fail("Reading from null (a list or record that isn't there)"); goto slow; } if (tagOf(a) == T_REF) { fail("[...] on a record: use .name on boards"); goto slow; } S[-2] = NUL; S--; ip += 1; continue; }
+          float f = nf(k); int i = (int)f; S[-2] = ((float)i == f) ? arrGet(a, i) : NUL; S--; ip += 1; continue;
         }
-        case SETIDX: {
-          V v = pop(), k = pop(), a = pop();
-          if (kindOf(a) != 1) return fail(a == NUL ? "Setting a value in null (a list that isn't there)" : "[...] = on something that isn't a list");
+        case SETIDX: case SETIDXP: {
+          V v = S[-1], k = S[-2], a = S[-3];
+          if (kindOf(a) != 1) { fail(a == NUL ? "Setting a value in null (a list that isn't there)" : "[...] = on something that isn't a list"); goto slow; }
           float f = nf(k); int i = (int)f;
-          if ((float)i != f || i < 0) return fail("List positions must be whole numbers from 0");
+          if ((float)i != f || i < 0) { fail("List positions must be whole numbers from 0"); goto slow; }
           uint32_t len = lenOf(a);
-          if ((uint32_t)i >= len) { if (!grow(a, i + 1)) return false; V* d = data(a); for (uint32_t j = len; j < (uint32_t)i; j++) d[j] = NUL; setLen(a, i + 1); }
-          data(a)[i] = v; push(v); break;
+          if ((uint32_t)i >= len) { if (!grow(a, i + 1)) goto slow; V* d = data(a); for (uint32_t j = len; j < (uint32_t)i; j++) d[j] = NUL; setLen(a, i + 1); }
+          data(a)[i] = v;
+          if (*ip == SETIDX) { S[-3] = v; S -= 2; } else S -= 3;
+          ip += 1; continue;
         }
-        case GETF: {
-          uint16_t id = BTLVM_U16(); V r = pop();
-          if (kindOf(r) != 2) { if (r == NUL) return fail("Reading a field of null (a record that isn't there)"); push(NUL); break; }
-          V* s = fieldSlot(r, id); push(s ? *s : NUL); break;
+        case GETF: { V r = S[-1]; if (!getField(r, BTLVM_U16(1), const_cast<uint8_t*>(ip) + 3, S[-1])) goto slow; ip += 4; continue; }
+        case LOADGF: { V r = G(BTLVM_U16(1)); if (!getField(r, BTLVM_U16(3), const_cast<uint8_t*>(ip) + 5, *S)) goto slow; S++; ip += 6; continue; }
+        case LOADLF: { V r = Lc[ip[1]]; if (!getField(r, BTLVM_U16(2), const_cast<uint8_t*>(ip) + 4, *S)) goto slow; S++; ip += 5; continue; }
+        case SETF: case SETFP: {
+          V v = S[-1], r = S[-2];
+          if (kindOf(r) != 2) { fail(r == NUL ? "Setting a field of null (a record that isn't there)" : ".name = on something that isn't a record"); goto slow; }
+          uint16_t id = BTLVM_U16(1); uint8_t& cache = const_cast<uint8_t*>(ip)[3];
+          V* d = data(r);
+          if (cache < lenOf(r) && d[2 * cache] == id) d[2 * cache + 1] = v;
+          else { if (!setFieldId(r, id, v)) goto slow; int at = slotIndex(r, id); if (at >= 0 && at < 255) cache = (uint8_t)at; }
+          if (*ip == SETF) { S[-2] = v; S--; } else S -= 2;
+          ip += 4; continue;
         }
-        case SETF: {
-          uint16_t id = BTLVM_U16(); V v = pop(), r = pop();
-          if (kindOf(r) != 2) return fail(r == NUL ? "Setting a field of null (a record that isn't there)" : ".name = on something that isn't a record");
-          if (!setFieldId(r, id, v)) return false;
-          push(v); break;
-        }
-        case LEN: { V a = pop(); push(kindOf(a) == 1 ? num((float)lenOf(a)) : NUL); break; }
+        case LEN: { V a = S[-1]; S[-1] = kindOf(a) == 1 ? num((float)lenOf(a)) : NUL; ip += 1; continue; }
         case ADD: BTLVM_BIN(a_ + b_)
         case SUB: BTLVM_BIN(a_ - b_)
         case MUL: BTLVM_BIN(a_ * b_)
         case DIV: BTLVM_BIN(a_ / b_)
         case MOD: BTLVM_BIN(fmodf(a_, b_))
-        case NEG: push(num(-nf(pop()))); break;
-        case NOT: push(num(truthy(pop()) ? 0.0f : 1.0f)); break;
+        case KADD: BTLVM_KBIN(a_ + b_)
+        case KSUB: BTLVM_KBIN(a_ - b_)
+        case KMUL: BTLVM_KBIN(a_ * b_)
+        case KDIV: BTLVM_KBIN(a_ / b_)
+        case NEG: S[-1] = num(-nf(S[-1])); ip += 1; continue;
+        case NOT: S[-1] = truthy(S[-1]) ? ZERO : ONE; ip += 1; continue;
         case LT: BTLVM_CMP(a_ < b_)
         case LE: BTLVM_CMP(a_ <= b_)
         case GT: BTLVM_CMP(a_ > b_)
         case GE: BTLVM_CMP(a_ >= b_)
-        case EQ: { V b = pop(), a = pop(); push(num(eq(a, b) ? 1.0f : 0.0f)); break; }
-        case NE: { V b = pop(), a = pop(); push(num(eq(a, b) ? 0.0f : 1.0f)); break; }
+        case EQ: { bool e = eq(S[-2], S[-1]); S[-2] = e ? ONE : ZERO; S--; ip += 1; continue; }
+        case NE: { bool e = eq(S[-2], S[-1]); S[-2] = e ? ZERO : ONE; S--; ip += 1; continue; }
         case BAND: BTLVM_IBIN(a_ & b_)
         case BOR: BTLVM_IBIN(a_ | b_)
         case BXOR: BTLVM_IBIN(a_ ^ b_)
         case SHL: BTLVM_IBIN((int32_t)((uint32_t)a_ << (b_ & 31)))
         case SHR: BTLVM_IBIN(a_ >> (b_ & 31))
-        case USHR: { int32_t b_ = toI32(nf(pop())), a_ = toI32(nf(pop())); push(num((float)((uint32_t)a_ >> (b_ & 31)))); break; }
-        case BNOT: push(num((float)~toI32(nf(pop())))); break;
-        case JMP: { int16_t d = BTLVM_I16(); ip += d; break; }
-        case JF: { int16_t d = BTLVM_I16(); if (!truthy(pop())) ip += d; break; }
-        case JT: { int16_t d = BTLVM_I16(); if (truthy(pop())) ip += d; break; }
-        case JFK: { int16_t d = BTLVM_I16(); if (!truthy(stack[sp - 1])) ip += d; else pop(); break; }
-        case JTK: { int16_t d = BTLVM_I16(); if (truthy(stack[sp - 1])) ip += d; else pop(); break; }
+        case USHR: { int32_t b_ = toI32(nf(S[-1])), a_ = toI32(nf(S[-2])); S[-2] = num((float)((uint32_t)a_ >> (b_ & 31))); S--; ip += 1; continue; }
+        case BNOT: S[-1] = num((float)~toI32(nf(S[-1]))); ip += 1; continue;
+        case JMP: BTLVM_JUMP(3)
+        case JF: { if (!truthy(*--S)) BTLVM_JUMP(3); ip += 3; continue; }
+        case JT: { if (truthy(*--S)) BTLVM_JUMP(3); ip += 3; continue; }
+        case JFK: { if (!truthy(S[-1])) BTLVM_JUMP(3); S--; ip += 3; continue; }
+        case JTK: { if (truthy(S[-1])) BTLVM_JUMP(3); S--; ip += 3; continue; }
+        case JFLT: BTLVM_JCMP(a_ < b_)
+        case JFLE: BTLVM_JCMP(a_ <= b_)
+        case JFGT: BTLVM_JCMP(a_ > b_)
+        case JFGE: BTLVM_JCMP(a_ >= b_)
+        case JFEQ: { bool e = eq(S[-2], S[-1]); S -= 2; if (!e) BTLVM_JUMP(3); ip += 3; continue; }
+        case JFNE: { bool e = eq(S[-2], S[-1]); S -= 2; if (e) BTLVM_JUMP(3); ip += 3; continue; }
         case CALL: {
-          uint16_t f = BTLVM_U16(); uint8_t n = C[ip++];
-          if (f >= nFns) return fail("Bad function");
-          if (!enter(f, n, ip)) return false;
-          ip = fns[f].offset; break;
+          uint16_t f = BTLVM_U16(1); uint8_t n = ip[3];
+          if (!--budget) goto slow;
+          BTLVM_SYNC();
+          if (!enter(f, n, ip + 4)) goto slow;
+          S = stack + sp; Lc = stack + frames[fp - 1].bp;
+          ip = code + fns[f].offset; continue;
         }
         case CALLB: {
-          uint8_t h = C[ip++], n = C[ip++];
-          if (sp < n) return fail("Stack");
-          V r = helper(h, stack + sp - n, n); sp -= n; push(r); break;
+          uint8_t h = ip[1], n = ip[2];
+          V r = helper(h, S - n, n); S -= n; *S++ = r; ip += 3; continue;
         }
         case RET: case RETV: {
-          V r = o == RETV ? pop() : NUL;
-          Frame fr = frames[--fp]; sp = fr.bp; push(r);
-          if (fp == baseFp) { pop(); lastSteps = steps; return !error; }
-          ip = fr.ret; break;
+          V r = *ip == RETV ? S[-1] : NUL;
+          Frame fr = frames[--fp]; sp = fr.bp; S = stack + sp;
+          if (fp == baseFp) { lastSteps = stepLimit - budget; return !error; }
+          *S++ = r; Lc = stack + frames[fp - 1].bp; ip = fr.ret; continue;
         }
-        case POP: pop(); break;
-        case DUP: { V v = stack[sp - 1]; push(v); break; }
-        case DUP2: { V a = stack[sp - 2], b = stack[sp - 1]; push(a); push(b); break; }
+        case POP: S--; ip += 1; continue;
+        case DUP: S[0] = S[-1]; S++; ip += 1; continue;
+        case DUP2: S[0] = S[-2]; S[1] = S[-1]; S += 2; ip += 1; continue;
         case NEWARR: {
-          uint8_t n = C[ip++]; V a = newArr(n, n); if (a == NUL) return false;
-          V* d = data(a); for (int i = n - 1; i >= 0; i--) d[i] = pop(); push(a); break;
+          uint8_t n = ip[1]; V a = newArr(n, n); if (a == NUL) goto slow;
+          V* d = data(a); for (int i = n - 1; i >= 0; i--) d[i] = *--S; *S++ = a; ip += 2; continue;
         }
         case NEWARRN: {
-          float f = nf(pop()); if (!(f >= 0) || f > 32767) return fail("List size must be 0 to 32767");
-          V a = newArr((uint32_t)f, (uint32_t)f); if (a == NUL) return false; push(a); break;
+          float f = nf(S[-1]); if (!(f >= 0) || f > 32767) { fail("List size must be 0 to 32767"); goto slow; }
+          V a = newArr((uint32_t)f, (uint32_t)f); if (a == NUL) goto slow; S[-1] = a; ip += 1; continue;
         }
         case NEWREC: {
-          uint8_t n = C[ip++]; V r = newRec(n + 2); if (r == NUL) return false;
-          V* vals = stack + sp - n;
-          for (int i = 0; i < n; i++) { uint16_t id = BTLVM_U16(); if (!setFieldId(r, id, vals[i])) return false; }
-          sp -= n; push(r); break;
+          uint8_t n = ip[1]; V r = newRec(n + 2); if (r == NUL) goto slow;
+          V* vals = S - n;
+          for (int i = 0; i < n; i++) if (!setFieldId(r, BTLVM_U16(2 + 2 * i), vals[i])) goto slow;
+          S -= n; *S++ = r; ip += 2 + 2 * n; continue;
         }
         case PUSH: {
-          V v = pop(), a = pop(); if (kindOf(a) != 1) return fail(".push on something that isn't a list");
-          uint32_t n = lenOf(a); if (!grow(a, n + 1)) return false;
-          data(a)[n] = v; setLen(a, n + 1); push(num((float)(n + 1))); break;
+          V v = S[-1], a = S[-2]; if (kindOf(a) != 1) { fail(".push on something that isn't a list"); goto slow; }
+          uint32_t n = lenOf(a); if (!grow(a, n + 1)) goto slow;
+          data(a)[n] = v; setLen(a, n + 1); S[-2] = num((float)(n + 1)); S--; ip += 1; continue;
         }
         case APOP: {
-          V a = pop(); if (kindOf(a) != 1) return fail(".pop on something that isn't a list");
-          uint32_t n = lenOf(a); if (!n) { push(NUL); break; }
-          V v = data(a)[n - 1]; setLen(a, n - 1); push(v); break;
+          V a = S[-1]; if (kindOf(a) != 1) { fail(".pop on something that isn't a list"); goto slow; }
+          uint32_t n = lenOf(a); if (!n) { S[-1] = NUL; ip += 1; continue; }
+          S[-1] = data(a)[n - 1]; setLen(a, n - 1); ip += 1; continue;
         }
         case REMOVEAT: case DELETE: case SPLICE: {
-          V cnt = o == REMOVEAT ? num(1) : pop(); V k = pop(), a = pop();
-          if (kindOf(a) != 1) return fail(".splice on something that isn't a list");
-          int32_t n = (int32_t)lenOf(a), i = toI32(nf(k)), c = toI32(nf(cnt));
-          i = clampPos(i, n);
+          uint8_t o = *ip;
+          V cnt = o == REMOVEAT ? ONE : *--S; V k = *--S, a = S[-1];
+          if (kindOf(a) != 1) { fail(".splice on something that isn't a list"); goto slow; }
+          int32_t n = (int32_t)lenOf(a), i = clampPos(toI32(nf(k)), n), c = toI32(nf(cnt));
           if (c < 0) c = 0;
           if (c > n - i) c = n - i;
-          V* d = data(a);
           V out = NUL;
-          if (o == REMOVEAT) out = c ? d[i] : NUL;
-          else if (o == SPLICE) { out = newArr(c, c); if (out == NUL) return false; d = data(a); V* od = data(out); for (int j = 0; j < c; j++) od[j] = d[i + j]; }
-          memmove(d + i, d + i + c, 4u * (n - i - c)); setLen(a, n - c);
-          push(out); break;
+          if (o == REMOVEAT) out = c ? data(a)[i] : NUL;
+          else if (o == SPLICE) { out = newArr(c, c); if (out == NUL) goto slow; V* d = data(a); V* od = data(out); for (int j = 0; j < c; j++) od[j] = d[i + j]; }
+          V* d = data(a); memmove(d + i, d + i + c, 4u * (n - i - c)); setLen(a, n - c);
+          S[-1] = out; ip += 1; continue;
         }
         case INSERTAT: {
-          V v = pop(), k = pop(), a = pop(); if (kindOf(a) != 1) return fail(".splice on something that isn't a list");
+          V v = S[-1], k = S[-2], a = S[-3]; if (kindOf(a) != 1) { fail(".splice on something that isn't a list"); goto slow; }
           int32_t n = (int32_t)lenOf(a), i = clampPos(toI32(nf(k)), n);
-          if (!grow(a, n + 1)) return false;
+          if (!grow(a, n + 1)) goto slow;
           V* d = data(a); memmove(d + i + 1, d + i, 4u * (n - i)); d[i] = v; setLen(a, n + 1);
-          push(NUL); break;
+          S -= 2; S[-1] = NUL; ip += 1; continue;
         }
         case FILL: {
-          V v = pop(), a = stack[sp - 1]; if (kindOf(a) != 1) return fail(".fill on something that isn't a list");
-          V* d = data(a); for (uint32_t i = 0; i < lenOf(a); i++) d[i] = v; break;
+          V v = S[-1], a = S[-2]; if (kindOf(a) != 1) { fail(".fill on something that isn't a list"); goto slow; }
+          V* d = data(a); for (uint32_t i = 0; i < lenOf(a); i++) d[i] = v; S--; ip += 1; continue;
         }
         case INDEXOF: case INCLUDES: {
-          V v = pop(), a = pop(); if (kindOf(a) != 1) return fail(".indexOf on something that isn't a list");
+          V v = S[-1], a = S[-2]; if (kindOf(a) != 1) { fail(".indexOf on something that isn't a list"); goto slow; }
           int found = -1; V* d = data(a); for (uint32_t i = 0; i < lenOf(a); i++) if (eq(d[i], v)) { found = (int)i; break; }
-          push(o == INDEXOF ? num((float)found) : num(found >= 0 ? 1.0f : 0.0f)); break;
+          S[-2] = *ip == INDEXOF ? num((float)found) : (found >= 0 ? ONE : ZERO); S--; ip += 1; continue;
         }
         case SETLEN: {
-          V v = pop(), a = pop(); if (kindOf(a) != 1) return fail(".length = on something that isn't a list");
-          float f = nf(v); if (!(f >= 0) || f > 32767 || (float)(int)f != f) return fail("A list's length must be a whole number from 0");
+          V v = S[-1], a = S[-2]; if (kindOf(a) != 1) { fail(".length = on something that isn't a list"); goto slow; }
+          float f = nf(v); if (!(f >= 0) || f > 32767 || (float)(int)f != f) { fail("A list's length must be a whole number from 0"); goto slow; }
           uint32_t n = lenOf(a), want = (uint32_t)f;
-          if (want > n) { if (!grow(a, want)) return false; V* d = data(a); for (uint32_t j = n; j < want; j++) d[j] = NUL; }
-          setLen(a, want); push(v); break;
+          if (want > n) { if (!grow(a, want)) goto slow; V* d = data(a); for (uint32_t j = n; j < want; j++) d[j] = NUL; }
+          setLen(a, want); S[-2] = v; S--; ip += 1; continue;
         }
-        default: return fail("Unknown instruction (board code from a newer translator?)");
+        default: fail("Unknown instruction"); goto slow;
       }
     }
+  slow:   // something went wrong (or the pattern ran too long): stop, and leave the stack as it was
+    if (!error) fail("Too slow: the pattern took too many steps in one frame");
+    lastSteps = stepLimit - budget;
+    fp = baseFp; sp = fp ? frames[fp - 1].bp : 0;
+    return false;
 #undef BTLVM_U16
 #undef BTLVM_I16
+#undef BTLVM_JUMP
 #undef BTLVM_BIN
+#undef BTLVM_KBIN
 #undef BTLVM_CMP
+#undef BTLVM_JCMP
 #undef BTLVM_IBIN
+#undef BTLVM_SYNC
   }
-  bool enter(uint16_t f, int argc, uint32_t ret) {
+  // A field read with a remembered position (cache, in the code itself: 255 = nothing yet)
+  inline bool getField(V r, uint16_t id, uint8_t* cache, V& out) {
+    if (kindOf(r) != 2) { if (r == NUL) return fail("Reading a field of null (a record that isn't there)"); out = NUL; return true; }
+    V* d = data(r); uint32_t n = lenOf(r), c = *cache;
+    if (c < n && d[2 * c] == id) { out = d[2 * c + 1]; return true; }
+    for (uint32_t i = 0; i < n; i++) if (d[2 * i] == id) { out = d[2 * i + 1]; if (i < 255) *cache = (uint8_t)i; return true; }
+    out = NUL; return true;
+  }
+  int slotIndex(V r, uint32_t id) { V* d = data(r); uint32_t n = lenOf(r); for (uint32_t i = 0; i < n; i++) if (d[2 * i] == id) return (int)i; return -1; }
+  bool enter(uint16_t f, int argc, const uint8_t* ret) {
     if (fp >= FRAMES) return fail("Too deep (functions calling functions)");
     const Fn& fn = fns[f];
-    while (argc > fn.nparams) { pop(); argc--; }
-    while (argc < fn.nparams) { push(NUL); argc++; }
+    while (argc > fn.nparams) { sp--; argc--; }
     int bp = sp - argc;
-    for (int i = fn.nparams; i < fn.nlocals; i++) push(NUL);
-    if (error) return false;
+    if (bp + fn.nlocals + fn.maxStack + 4 > STACK) return fail("Too deep (stack)");
+    while (argc < fn.nparams) { stack[sp++] = NUL; argc++; }
+    for (int i = fn.nparams; i < fn.nlocals; i++) stack[sp++] = NUL;
     frames[fp++] = Frame{ret, (uint16_t)bp, f};
     return true;
   }

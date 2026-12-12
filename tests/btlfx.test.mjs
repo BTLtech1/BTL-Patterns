@@ -251,3 +251,16 @@ test("board: the player makes the same picture as the website", { skip: spawnSyn
     }
   }
 });
+
+test("board: damaged board code is refused or runs safely, never crashes", { skip: spawnSync("g++", ["--version"]).status !== 0 && "needs g++" }, async () => {
+  const { compileBoard } = await import("../board/btlc.mjs");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "btlfuzz-")), exe = path.join(dir, "fuzz");
+  execFileSync("g++", ["-O1", "-std=c++17", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-o", exe, path.join(root, "board/host/fuzz.cpp")]);
+  const files = ["breathe", "aurora", "fireflies", "btl-hourglass"].map(n => {
+    const p = BT.parse(readFileSync(path.join(root, "site/library", n + ".btlfx"), "utf8"));
+    const f = path.join(dir, n + ".btlb"); writeFileSync(f, compileBoard(p.body).bytes); return f;
+  });
+  const out = execFileSync(exe, files, { encoding: "utf8" });
+  assert.match(out, /no crash/);
+  rmSync(dir, { recursive: true, force: true });
+});
