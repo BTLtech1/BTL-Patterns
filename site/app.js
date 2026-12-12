@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.12.1";
+  const APP_VERSION = "0.12.2";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -649,9 +649,13 @@
     const sAmps = h("b", {}, "–"), sPeak = h("b", {}, "–"), sFlash = h("b", {}, "–"), sMs = h("b", {}, "–");
     const errBox = h("div", {});
     const player = new Player(canvas, meta.id, 60);
-    let peak = 0;
+    let peak = 0, msAvg = -1, shownAt = 0;
     player.onFrame = (m, ms) => {
       peak = Math.max(peak * 0.995, m.amps);
+      // the numbers are smoothed and refreshed four times a second, so they can be read (browsers time in
+      // steps of 0.1 ms, so a single frame's time jumps between 0.0 and 0.1)
+      msAvg = msAvg < 0 ? ms : msAvg * 0.95 + ms * 0.05; ms = msAvg;
+      const nowT = performance.now(); if (nowT - shownAt < 250) return; shownAt = nowT;
       sAmps.textContent = fmtA(m.amps); sPeak.textContent = fmtA(peak);
       sFlash.textContent = m.flash.toFixed(1) + " /s"; sFlash.style.color = m.flash > 3 ? "var(--bad)" : m.flash > 2 ? "var(--warn)" : "";
       sMs.textContent = ms.toFixed(ms < 1 ? 2 : 1) + " ms";

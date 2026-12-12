@@ -1,4 +1,4 @@
-/* btlfx {"btlfx": 1, "id": "btl-hourglass", "name": "BTL Hourglass", "version": "2.2.1", "author": "BTL",
+/* btlfx {"btlfx": 1, "id": "btl-hourglass", "name": "BTL Hourglass", "version": "2.2.2", "author": "BTL",
   "description": "A real hourglass: the sand starts piled at the far end and drips grain by grain to the other end, then it flips and runs back. Every drip lands its own way (a plain drop, a slam that kicks the pile up, a soft landing or a hop). Colours work like WLED's PS Hourglass: each grain has its own colour from the palette and changes colour when it falls.",
   "tags": ["sand", "particles", "calm"], "leds": 150,
   "params": [
@@ -122,7 +122,7 @@ function paint(s, led, t, v) {
 // sides of piles, and pass one at a time through the neck in the middle row (the glass around the neck is
 // a faint line). When the top is empty it waits, then turns over. Shelves have their own version (below);
 // strip and ring use the 1D sand.
-let grid = null;
+let grid = null, stepMoved = false, stepUpstream = false;
 function build2D() {
   const W = layout.cols, H = layout.rows, at = new Int32Array(W * H).fill(-1);
   for (let i = 0; i < N; i++) at[Math.round(layout.y[i] * (H - 1)) * W + Math.round(layout.x[i] * (W - 1))] = i;
@@ -175,7 +175,7 @@ function step2D() {
     }
   }
   for (let k = 0; k < G.cells.length; k++) { const s = G.cells[k]; if (!s) continue; if (!s.mv && s.was) s.glow = 1; s.was = s.mv; s.end = Math.floor(k / W) > G.neckRow ? 0 : 1; }   // (end: which half it is in, for the colour flip)
-  return { moved, upstream };
+  stepMoved = moved; stepUpstream = upstream;   // (kept in two names, not a new record each step: boards can't free memory)
 }
 function render2D(dt, t) {
   const G = grid;
@@ -184,8 +184,8 @@ function render2D(dt, t) {
     G.gate += dt;
     G.acc += dt * Math.max(4, Math.min(50, params.gravity / 6));   // gravity sets how fast grains fall (cells a second)
     let st = null;
-    while (G.acc >= 1) { G.acc -= 1; st = step2D(); }
-    if (st && !st.moved && !st.upstream) G.wait = 1.2;
+    while (G.acc >= 1) { G.acc -= 1; step2D(); st = true; }
+    if (st && !stepMoved && !stepUpstream) G.wait = 1.2;
   }
   clear();
   for (let c = 0; c < G.W; c++) { const led = G.at[G.neckRow * G.W + c]; if (led >= 0 && c !== G.neckCol) set(led, 0.025, 0.025, 0.03); }   // the glass
@@ -202,6 +202,7 @@ function render2D(dt, t) {
 // grain shows as one short soft glow on the middle shelf as it falls past, then lands in the middle of the
 // bottom shelf, where the pile grows outwards. When the top is empty it waits, then turns over.
 let sh = null;
+const END_SHELVES = [0, 2];   // bottom and top (made once)
 const gapAt = (at, c) => at[0][c] < 0 || at[1][c] < 0 || at[2][c] < 0;   // a column some shelf doesn't reach
 function buildShelves() {
   const W = layout.cols, at = [[], [], []];
@@ -255,7 +256,7 @@ function renderShelves(dt, t) {
   }
   clear();
   const ease = Math.min(1, dt * 10);
-  for (const r of [0, 2]) {
+  for (const r of END_SHELVES) {
     for (const s of S.piles[r]) {
       s.x += (s.tx - s.x) * ease;
       s.glow *= 0.92;

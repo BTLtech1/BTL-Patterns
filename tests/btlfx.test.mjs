@@ -213,13 +213,12 @@ test("light toys: the browser build of the pad's toy code runs every toy in toys
 });
 
 // ---- board code: the translator (board/btlc.mjs) and the player (board/btlvm.h)
-test("board: library patterns translate, except the ones that still use closures", async () => {
+test("board: every library pattern translates", async () => {
   const { compileBoard } = await import("../site/board/btlc.mjs");
   const lib = path.join(root, "site/library");
   for (const f of readdirSync(lib).filter(f => f.endsWith(".btlfx"))) {
     const p = BT.parse(readFileSync(path.join(lib, f), "utf8"));
     const r = compileBoard(p.body, { lineOffset: p.headerLines });
-    if (f === "btl-tetris.btlfx") { assert.equal(r.ok, false); assert.match(r.errors[0].msg, /plain for loop/); continue; }
     assert.ok(r.ok, f + ": " + JSON.stringify(r.errors));
     assert.ok(r.bytes.length < 8000, f + " board code is small");
   }
@@ -263,4 +262,13 @@ test("board: damaged board code is refused or runs safely, never crashes", { ski
   const out = execFileSync(exe, files, { encoding: "utf8" });
   assert.match(out, /no crash/);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("board: every library pattern keeps running (no memory creeping up)", { skip: spawnSync("g++", ["--version"]).status !== 0 && "needs g++" }, () => {
+  // three minutes of frames on every shape: a pattern that makes a new list or record each frame runs out
+  const out = execFileSync("node", [path.join(root, "tools/board-check.mjs"), "--json", "--seconds=180"], { encoding: "utf8", maxBuffer: 1 << 26 });
+  for (const r of JSON.parse(out)) {
+    assert.ok(r.ok, r.name + " translates");
+    for (const [shape, sh] of Object.entries(r.shapes)) assert.ok(sh.ran, r.name + " on " + shape + ": " + sh.error);
+  }
 });

@@ -83,8 +83,12 @@ avoids something that behaves differently on a board.
 
 ## First results (December 2026)
 
-- 10 of the 11 library patterns translate. Tetris still uses list helpers with arrow functions
-  (`map`, `every`, `reduce`) and needs rewriting with loops.
+- All 11 library patterns translate. Tetris needed a rewrite with plain loops and reused lists (same game,
+  frame for frame, on the website).
+- A 20-minute run on every shape caught Hourglass making a small new list every frame on Shelves and
+  Matrix (`for (const r of [0, 2])`, and a `{...}` returned from a helper): on a board it stopped after a
+  while. A list written out inside a loop or a function that runs every frame is a new list every time:
+  make it once at the top. The tests now run every pattern for three minutes on every shape.
 - Board code is small: 200–600 bytes for most patterns, 5.7 KB for Hourglass. 5–10 patterns on a
   board is no problem for space.
 - Eight of them make the same picture as the website (within 0.05%) for the whole test on every shape.
