@@ -45,6 +45,14 @@ if (!isMainThread) {
       if (seen.has(e.file)) problems.push(e.file + ": listed twice");
       seen.add(e.file);
     }
+    // picks.json (BTL's picks): a list of pattern ids that must exist
+    if (existsSync(path.join(lib, "picks.json"))) {
+      try {
+        const pk = JSON.parse(readFileSync(path.join(lib, "picks.json"), "utf8"));
+        if (!Array.isArray(pk.picks)) problems.push("picks.json: needs a \"picks\" list");
+        else for (const id of pk.picks) if (!existsSync(path.join(lib, id + ".btlfx"))) problems.push("picks.json: no pattern called \"" + id + "\"");
+      } catch (e) { problems.push("picks.json isn't valid JSON: " + e.message); }
+    }
     for (const f of readdirSync(lib).filter(f => f.endsWith(".btlfx")).sort()) {
       if (!seen.has(f)) notes.push(f + ": new, will be added to the library list when merged");
       files.push(path.join(lib, f));
