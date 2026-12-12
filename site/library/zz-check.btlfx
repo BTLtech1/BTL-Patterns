@@ -1,0 +1,2 @@
+/* btlfx {"btlfx":1,"id":"zz-check","name":"Check","version":"1.0.0","description":"A quick check of the rules here","tags":["calm","not-a-tag"]} */
+function pixel(i,x,y){ hsv(0.5,1,0.5) }
