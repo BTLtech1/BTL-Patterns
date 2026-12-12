@@ -8,7 +8,10 @@
  *   pad page -> player: play {route, ok}  route = "/p/<id>", "/s/<code>" or "/l/<seconds>/<id>,<id>,...";
  *                       ok = the viewer already agreed to flashing patterns
  *                       pad {len}  next  stop  stopped {why}
+ *                       compile {route, ok}  one pattern ("/p/..." or "/s/..."), to store on the pad
  *   player -> pad page: hello  start  frame {rgb}  stop  now {name, idx, of}  ask {name}  error {why}
+ *                       compiled {id, name, file}  file = the board file (.btlp bytes) for the pad to keep
+ *                       asksave {name}  it flashes: the pad page asks, then sends compile again with ok
  */
 (function () {
   "use strict";
@@ -110,6 +113,19 @@
         list = items; secs = got.secs;
         log("info", "Playing on the lights", { patterns: list.length, secs, len });
         playItem(0);
+      } catch (e) { say({ type: "error", why: e.message }); }
+    } else if (m.type === "compile") {
+      try {
+        const got = await resolve(String(m.route || ""));
+        if (got.items.length !== 1) throw new Error("Save one pattern at a time");
+        const it = got.items[0];
+        if (it.flashing && !m.ok) { say({ type: "asksave", name: it.meta.name }); return; }
+        const { boardFile } = await import("./board/btlc.mjs");
+        const p = BT.parse(it.text);
+        const f = boardFile(p.body, p.headerLines, it.meta, BT.defaultParams(it.meta), it.flashing);
+        if (!f.ok) throw new Error(it.meta.name + " can't run on a board yet (line " + f.errors[0].line + ": " + f.errors[0].msg + ")");
+        log("info", "Board file made for the pad", { id: it.meta.id, bytes: f.file.length });
+        say({ type: "compiled", id: it.meta.id, name: it.meta.name, file: f.file }, [f.file.buffer]);
       } catch (e) { say({ type: "error", why: e.message }); }
     } else if (m.type === "next") next();
     else if (m.type === "stop") { stop(false); list = []; }

@@ -13,6 +13,7 @@ BTL Patterns: a library of light patterns for WLED strips, a browser page that p
 - `tools/btlfx-vet.mjs`: checks patterns in Node (worker threads + `vm`, with a time limit). `--summary=file.md` writes the plain-English report used on pull requests.
 - `tools/build-index.mjs`: rebuilds `site/library/index.json` from the files (dates, version, flashing). CI runs it after merges to main and commits the result; contributors only add the `.btlfx` file.
 - `tests/`: `node --test tests/btlfx.test.mjs`.
+- `site/board/btlc.mjs` (+ `vendor/acorn.mjs`): turns a pattern into board code and `.btlp` board files. `board/btlvm.h`: the C++ player (the pad keeps a copy; change it here). `tools/board-check.mjs`: runs both side by side. Rules for authors: [docs/BOARDS.md](docs/BOARDS.md). The player page (`site/player.js`) answers `compile {route}` with `compiled {id, name, file}` for the pad's "Save to my pad".
 
 ## Playing on real lights
 

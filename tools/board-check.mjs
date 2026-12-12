@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
-import { compileBoard } from "../board/btlc.mjs";
+import { compileBoard } from "../site/board/btlc.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BT = createRequire(import.meta.url)(path.join(root, "site/engine/btlfx-core.js"));

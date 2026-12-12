@@ -532,3 +532,35 @@ export function compileBoard(body, opts = {}) {
     info: { functions: fnTable.length, globals: globals.size, symbols: syms.length, constants: consts.length, codeBytes: code.length, fileBytes: out.length },
   };
 }
+
+// ---- board files (.btlp): what a board stores for one pattern
+//   "BTLP", version (1), meta length (2 bytes, low first), meta as JSON, then the board code.
+//   meta = { id, name, version, flashing, params: { <setting id>: <default number> } }
+export function packBoard(meta, code) {
+  const m = new TextEncoder().encode(JSON.stringify({
+    id: String(meta.id), name: String(meta.name || meta.id).slice(0, 48), version: String(meta.version || ""),
+    flashing: !!meta.flashing, params: meta.params || {},
+  }));
+  if (m.length > 4000) throw new Error("Too many settings for a board file");
+  const out = new Uint8Array(7 + m.length + code.length);
+  out.set([0x42, 0x54, 0x4c, 0x50, 1, m.length & 255, m.length >> 8]);
+  out.set(m, 7); out.set(code, 7 + m.length);
+  return out;
+}
+export function unpackBoard(bytes) {
+  if (bytes.length < 16 || bytes[0] !== 0x42 || bytes[1] !== 0x54 || bytes[2] !== 0x4c || bytes[3] !== 0x50) throw new Error("Not a board pattern file");
+  if (bytes[4] !== 1) throw new Error("A board pattern file from a different version");
+  const n = bytes[5] | (bytes[6] << 8);
+  if (7 + n > bytes.length) throw new Error("The file is cut short");
+  return { meta: JSON.parse(new TextDecoder().decode(bytes.subarray(7, 7 + n))), code: bytes.subarray(7 + n) };
+}
+// Everything a board needs for one pattern, from its text: { ok, errors, file (Uint8Array), meta, codeBytes }.
+// numericDefaults: the pattern's settings as numbers (BTLFX.defaultParams(meta)).
+export function boardFile(body, headerLines, meta, numericDefaults, flashing) {
+  const c = compileBoard(body, { lineOffset: headerLines || 0 });
+  if (!c.ok) return { ok: false, errors: c.errors };
+  const params = {};
+  for (const [k, v] of Object.entries(numericDefaults || {})) { const n = typeof v === "boolean" ? (v ? 1 : 0) : +v; if (Number.isFinite(n)) params[k] = n; }
+  const m = { id: meta.id, name: meta.name, version: meta.version, flashing: !!flashing, params };
+  return { ok: true, errors: [], file: packBoard(m, c.bytes), meta: m, codeBytes: c.bytes.length };
+}

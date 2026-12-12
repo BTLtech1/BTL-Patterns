@@ -214,7 +214,7 @@ test("light toys: the browser build of the pad's toy code runs every toy in toys
 
 // ---- board code: the translator (board/btlc.mjs) and the player (board/btlvm.h)
 test("board: library patterns translate, except the ones that still use closures", async () => {
-  const { compileBoard } = await import("../board/btlc.mjs");
+  const { compileBoard } = await import("../site/board/btlc.mjs");
   const lib = path.join(root, "site/library");
   for (const f of readdirSync(lib).filter(f => f.endsWith(".btlfx"))) {
     const p = BT.parse(readFileSync(path.join(lib, f), "utf8"));
@@ -226,7 +226,7 @@ test("board: library patterns translate, except the ones that still use closures
 });
 
 test("board: the rules name the line and say what to do", async () => {
-  const { compileBoard } = await import("../board/btlc.mjs");
+  const { compileBoard } = await import("../site/board/btlc.mjs");
   const bad = (code, re) => { const r = compileBoard(code); assert.equal(r.ok, false, code); assert.match(r.errors.map(e => e.msg).join(" "), re); return r; };
   const r = bad("let a = [1, 2];\nfunction render() {\n  a.some(x => x > 1);\n}", /plain for loop/);
   assert.equal(r.errors[0].line, 3);
@@ -253,7 +253,7 @@ test("board: the player makes the same picture as the website", { skip: spawnSyn
 });
 
 test("board: damaged board code is refused or runs safely, never crashes", { skip: spawnSync("g++", ["--version"]).status !== 0 && "needs g++" }, async () => {
-  const { compileBoard } = await import("../board/btlc.mjs");
+  const { compileBoard } = await import("../site/board/btlc.mjs");
   const dir = mkdtempSync(path.join(os.tmpdir(), "btlfuzz-")), exe = path.join(dir, "fuzz");
   execFileSync("g++", ["-O1", "-std=c++17", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-o", exe, path.join(root, "board/host/fuzz.cpp")]);
   const files = ["breathe", "aurora", "fireflies", "btl-hourglass"].map(n => {

@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.11.1";
+  const APP_VERSION = "0.12.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -817,6 +817,36 @@
       const route = opts.origin === "library" ? "/p/" + meta.id : "/s/" + await BT.encodeShare(opts.text);
       openOnPad("patterns" + route + (r.flashing ? "&ok" : ""));
     } }, "Play on my lights");
+    // Keep it on the pad: the pattern is turned into board code (site/board/btlc.mjs) and stored on the
+    // BTL Macropad, which then plays it by itself (no page open). Patterns that break the board rules
+    // (docs/BOARDS.md) say which line, and can still play through the page.
+    const boardBuild = async () => {
+      const r = await fullCheck;
+      if (!r.ok) throw new Error("This pattern didn't pass its checks, so it can't go on a board.");
+      const { boardFile } = await import("./board/btlc.mjs");
+      const p = BT.parse(opts.text);
+      const f = boardFile(p.body, p.headerLines, meta, BT.defaultParams(meta), r.flashing);
+      if (!f.ok) throw new Error("This pattern can't run on a board yet. Line " + f.errors[0].line + ": " + f.errors[0].msg + (f.errors.length > 1 ? " (and " + (f.errors.length - 1) + " more)" : ""));
+      return { f, r };
+    };
+    let saveArmed = false;
+    const saveBtn = h("button", { class: "btn", type: "button", title: "Stores it on your BTL Macropad, which can then play it by itself", onclick: async () => {
+      try {
+        const { r } = await boardBuild();
+        if (r.flashing && !saveArmed) { saveArmed = true; saveBtn.textContent = "Contains flashing: tap again to save it to your pad"; return; }
+        saveArmed = false; saveBtn.textContent = "Save to my pad";
+        const route = opts.origin === "library" ? "/p/" + meta.id : "/s/" + await BT.encodeShare(opts.text);
+        openOnPad("save" + route + (r.flashing ? "&ok" : ""));
+      } catch (e) { toast(e.message); log("warn", "Save to pad: " + e.message); }
+    } }, "Save to my pad");
+    const boardDl = h("button", { class: "link", type: "button", title: "A small file for boards: load it on your pad's page when you have no internet", onclick: async () => {
+      try {
+        const { f } = await boardBuild();
+        const a = h("a", { href: URL.createObjectURL(new Blob([f.file], { type: "application/octet-stream" })), download: meta.id + ".btlp" });
+        document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        log("info", "Board file downloaded", { id: meta.id, bytes: f.file.length });
+      } catch (e) { toast(e.message); }
+    } }, "Board file (.btlp)");
     const remix = opts.origin !== "editor" ? h("button", { class: "btn", type: "button", onclick: () => { stopAll(); store.set("draft", opts.text); location.hash = "#/make"; } }, "Open in editor") : null;
 
     const side = h("div", { class: "side" },
@@ -824,7 +854,9 @@
         h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, meta.name),
         h("div", { class: "muted", style: "font-size:14px" }, (meta.author ? "by " + meta.author + " · " : "") + "version " + meta.version + (meta.audio ? " · reacts to music" : "")),
         meta.description ? h("p", {}, meta.description) : null,
-        h("div", { class: "actions" }, opts.origin === "library" ? starButton({ meta }) : null, lightsBtn, shareBtn, dlBtn, remix, submit), sendBox),
+        h("div", { class: "actions" }, opts.origin === "library" ? starButton({ meta }) : null, lightsBtn, saveBtn, shareBtn, dlBtn, remix, submit),
+        h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Save to my pad keeps it on your BTL Macropad, so the pad plays it by itself with no page open. No internet where the pad is? Take the ", boardDl, " and load it on the pad's page."),
+        sendBox),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
       h("div", { class: "panel" }, h("h2", {}, "Safety"), report),
       h("div", { class: "panel" }, h("details", {}, h("summary", {}, "Show the code"), h("pre", { class: "code" }, opts.text))));

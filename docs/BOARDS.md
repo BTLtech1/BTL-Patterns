@@ -64,17 +64,22 @@ avoids something that behaves differently on a board.
 5. **Simulations drift apart over time.** Patterns that bounce particles off each other (Hourglass,
    Tetris) react to tiny rounding differences, so after a while the board and the website show the same
    kind of motion but not grain for grain. Patterns driven by time alone (Breathe, waves) keep matching.
-6. **Every frame has a time limit.** A pattern that loops too long in one frame is stopped on the
+6. **Settings arrive as numbers.** A tick-box setting is 1 or 0 on a board, not `true` or `false`. Write
+   `if (params.stars)`, not `if (params.stars === true)`.
+7. **Every frame has a time limit.** A pattern that loops too long in one frame is stopped on the
    board (it can't freeze the light). The checker shows how close a pattern comes.
 
 ## How it fits together
 
-- `board/btlc.mjs`: the translator (pattern → board code). Runs on the website and in the tools.
+- `site/board/btlc.mjs`: the translator (pattern → board code), and the board file format (`.btlp`:
+  a few lines of facts about the pattern, then its board code). Runs on the website and in the tools.
 - `board/btlvm.h`: the player, in C++. The same file goes into the pad's firmware and the WLED add-on.
 - `tools/board-check.mjs`: translates every library pattern, runs the board version next to the real
   one and reports which play on boards and how closely they match.
-- `tools/board-embed.mjs`: packs patterns into a C++ header for a board's firmware (the pad's speed
-  test uses it: `/api/vmbench` on the pad).
+- On the website, **Save to my pad** on a pattern's page sends it to the BTL Macropad (through the pad's
+  own page), and **Board file (.btlp)** downloads it for loading on the pad's page without internet. The
+  pad keeps up to 12, plays them by itself, and steps through them with the key action "Next stored
+  pattern". `/api/vmbench` on the pad times the stored ones on that chip.
 
 ## First results (December 2026)
 
