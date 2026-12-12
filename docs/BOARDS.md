@@ -86,6 +86,18 @@ avoids something that behaves differently on a board.
   Hourglass differs only because of gotcha 4; with the drip time moved off the exact frame it matches
   too, on strip, ring, shelves and matrix.
 - Memory while running: 1–4 KB for simple patterns, about 11 KB for Hourglass on 150 LEDs.
+- **Speed on a real BTL Macropad** (classic ESP32 at 240 MHz, 300 LEDs, `/api/vmbench`):
+
+  | Pattern | Time per frame | Frames a second it could do | Memory | Last frame vs the computer's |
+  | --- | --- | --- | --- | --- |
+  | Fireflies | 5.2 ms | 190 | 6.8 KB | identical |
+  | Breathe | 11.1 ms | 90 | 6.2 KB | identical |
+  | Hourglass | 12.7 ms | 78 | 18.8 KB | identical |
+  | Aurora | 37.3 ms | 26 | 6.3 KB | identical |
+
+  About 0.85 µs per player step. Lights look smooth from about 30 frames a second, so Aurora (noise
+  worked out for every LED) is the one that's short. Not yet measured: the ESP32-C3, which has no
+  hardware for decimals and will be slower.
 
 ## Notes for firmware developers
 
