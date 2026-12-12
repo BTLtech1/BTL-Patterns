@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.6.0";
+  const APP_VERSION = "0.7.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -249,6 +249,11 @@
       } catch (err) { log("error", "Couldn't load " + e.file + ": " + err.message); return null; }
     }));
     library = items.filter(Boolean);
+    // BTL's picks: a hand-picked list in its own file (library/picks.json), shown in that order
+    try {
+      const pk = await fetch("library/picks.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null);
+      ((pk && Array.isArray(pk.picks)) ? pk.picks : []).forEach((id, k) => { const it = library.find(i => i.meta.id === id); if (it) it.pick = k + 1; });
+    } catch (e) { log("warn", "Couldn't read picks.json: " + e.message); }
     log("info", "Library loaded", { patterns: library.length, ms: Math.round(performance.now() - t0) });
     return library;
   }
@@ -396,7 +401,7 @@
       const chip = (key, label) => h("button", { class: "chip" + (key === "new" ? " hot" : ""), type: "button", "aria-pressed": filter === key ? "true" : "false", onclick: () => { filter = key; paintChips(); render(); } }, label);
       const crowd = [...votes.values()].some(v => v.count > 0);
       put(chips, chip("all", "All " + items.length), n ? chip("new", "What's new " + n) : null, f ? chip("favs", "★ Favourites " + f) : null,
-        crowd ? chip("crowd", "▲ Crowd favourites") : null, chip("mood:soothing", "Soothing"), chip("mood:party", "Party / rave"), tags.map(t => chip("tag:" + t, t)));
+        items.some(i => i.pick) ? chip("picks", "BTL's picks") : null, crowd ? chip("crowd", "▲ Crowd favourites") : null, chip("mood:soothing", "Soothing"), chip("mood:party", "Party / rave"), tags.map(t => chip("tag:" + t, t)));
       const fr = fresh();
       put(newBox, fr.length ? h("div", { class: "banner", style: "display:flex;flex-wrap:wrap;gap:10px;align-items:center" },
         h("span", { style: "flex:1;min-width:14em" }, h("b", {}, fr.length + (fr.length === 1 ? " pattern is" : " patterns are") + " new or updated since your last visit. "), "They're marked below."),
@@ -411,7 +416,7 @@
     secsSel.onchange = () => { prefs.listSecs = +secsSel.value; savePrefs(); };
     const withFlash = h("input", { type: "checkbox" });
     function setName() {
-      return filter === "favs" ? "favourites" : filter === "crowd" ? "crowd-favourites" : filter.startsWith("mood:") ? filter.slice(5) : filter.startsWith("tag:") ? filter.slice(4) : filter === "new" ? "new" : q ? "search" : "all";
+      return filter === "favs" ? "favourites" : filter === "crowd" ? "crowd-favourites" : filter === "picks" ? "btl-picks" : filter.startsWith("mood:") ? filter.slice(5) : filter.startsWith("tag:") ? filter.slice(4) : filter === "new" ? "new" : q ? "search" : "all";
     }
     let lastShown = [];
     Lights.onChange = () => { if (theseBox.isConnected) paintThese(lastShown); };
@@ -460,11 +465,12 @@
       const fv = favs();
       const dateOf = i => i.updated || i.added || "";
       let shown = items.filter(i => (filter === "all" || (filter === "new" && statusOf(seen, i)) || (filter === "favs" && fv.has(i.meta.id)) || (filter.startsWith("tag:") && (i.meta.tags || []).includes(filter.slice(4))) ||
-          (filter.startsWith("mood:") && inMood(i, filter.slice(5))) || (filter === "crowd" && ((votes.get(i.meta.id) || {}).count || 0) > 0)) &&
+          (filter.startsWith("mood:") && inMood(i, filter.slice(5))) || (filter === "crowd" && ((votes.get(i.meta.id) || {}).count || 0) > 0) || (filter === "picks" && i.pick)) &&
         (!q || (i.meta.name + " " + (i.meta.description || "") + " " + (i.meta.tags || []).join(" ")).toLowerCase().includes(q)));
       shown = shown.slice().sort(sort === "name" ? (a, b) => a.meta.name.localeCompare(b.meta.name)
         : sort === "votes" ? (a, b) => ((votes.get(b.meta.id) || {}).count || 0) - ((votes.get(a.meta.id) || {}).count || 0) || dateOf(b).localeCompare(dateOf(a))
         : (a, b) => dateOf(b).localeCompare(dateOf(a)));
+      if (filter === "picks") shown = shown.sort((a, b) => a.pick - b.pick);
       if (filter === "crowd") shown = shown.sort((a, b) => ((votes.get(b.meta.id) || {}).count || 0) - ((votes.get(a.meta.id) || {}).count || 0)).slice(0, 20);
       paintThese(shown);
       if (!shown.length) grid.append(h("p", { class: "muted" }, filter === "favs" ? "No favourites yet: tap ☆ on a pattern." : "Nothing matches."));
@@ -475,7 +481,8 @@
       for (const item of shown) {
         const st = statusOf(seen, item), vote = votes.get(item.meta.id);
         const canvas = h("canvas", { "aria-label": "Preview of " + item.meta.name, role: "img" });
-        const badges = h("div", { class: "badges" }, item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, badgesFor(null));
+        const pickBadge = () => item.pick ? h("span", { class: "badge pick", title: "Hand-picked by BTL" }, "BTL's pick") : null;
+        const badges = h("div", { class: "badges" }, pickBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, badgesFor(null));
         const favBtn = h("button", { class: "fav", type: "button", "aria-pressed": fv.has(item.meta.id) ? "true" : "false", title: "Favourite (saved on this device)", "aria-label": "Favourite " + item.meta.name,
           onclick: () => { const on = toggleFav(item.meta.id); favBtn.setAttribute("aria-pressed", on ? "true" : "false"); favBtn.textContent = on ? "★" : "☆"; paintChips(); } }, fv.has(item.meta.id) ? "★" : "☆");
         const card = h("div", { class: "card" + (prefs.shape === "strip" ? "" : " tall") },
@@ -495,11 +502,11 @@
         if (item.flashing) flashNote();
         card._card = {
           start() {
-            if (pl || item.flashing) { if (item.flashing) queueCheck(item, r => put(badges, item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r))); return; }
+            if (pl || item.flashing) { if (item.flashing) queueCheck(item, r => put(badges, pickBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r))); return; }
             pl = new Player(canvas, item.meta.id, 30);
             pl.load(item.text, { shape: prefs.shape, N: CARD_LEDS[prefs.shape], params: {}, seed: 7, warmup: 20 }).catch(e => { put(badges, h("span", { class: "badge bad" }, "Error: " + e.message)); });
             queueCheck(item, r => {
-              put(badges, item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r));
+              put(badges, pickBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r));
               if (r.flashing) { item.flashing = true; if (pl) { pl.stop(); pl = null; } flashNote(); }
             });
           },

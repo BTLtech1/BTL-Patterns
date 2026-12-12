@@ -8,6 +8,7 @@ BTL Patterns: a library of light patterns for WLED strips, a browser page that p
   - `engine/btlfx-core.js`: format parser, static check, safety meter (flashing, power, speed). Shared by the page, the vetting tool and the Submit Worker. Plain JS, no dependencies, works in browsers, Node and bundlers.
   - `engine/btlfx-worker.js`, `engine/btlfx-host.js`: the sandbox (a Web Worker per pattern, with a frame watchdog).
   - `render/led-view.js`: the virtual LED strip. `app.js`: the page. `library/`: the patterns and `index.json`.
+  - `library/picks.json`: BTL's picks, a hand-made list of pattern ids (BTL edits it; the checker makes sure every id exists).
   - `theme.css`, `site.json`: the only files a hosting website may replace.
 - `tools/btlfx-vet.mjs`: checks patterns in Node (worker threads + `vm`, with a time limit). `--summary=file.md` writes the plain-English report used on pull requests.
 - `tools/build-index.mjs`: rebuilds `site/library/index.json` from the files (dates, version, flashing). CI runs it after merges to main and commits the result; contributors only add the `.btlfx` file.

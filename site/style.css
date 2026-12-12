@@ -134,3 +134,4 @@ ul.cautions li{color:var(--warn)}
 .these .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .these .actions .btn{margin-left:0}
 .these label.chk{display:flex;gap:6px;align-items:center;font-size:14px;flex-basis:100%}
+.badge.pick{color:var(--acc);border-color:rgba(255,181,71,.45)}
