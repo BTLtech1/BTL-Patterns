@@ -111,7 +111,7 @@ node --test tests/btlfx.test.mjs            # engine tests
 - **Sets:** **BTL's picks** (the ids listed in `site/library/picks.json`, in that order; hidden while the list is empty), **Soothing** and **Party / rave** (made from tags: soothing = calm, relax, night, warm, water, slow; party = fast, music, audio, rainbow, party, rave, beat), **Crowd favourites** (the top 20 by votes, once there are votes), favourites, any tag, or a search. Whatever is showing can be downloaded as one .zip, or played on your lights as a playlist (30 s to 5 min each, flashing ones skipped unless ticked). Playlist links look like `#/l/<seconds>/<id>,<id>,...`.
 - **Download all:** one .zip with every pattern file and a short README.
 - **Favourites (☆):** saved on your device only.
-- **Votes (▲):** 👍 reactions on one GitHub issue per pattern, titled `Vote: <pattern id>` with the label `pattern-vote`. The page reads the counts from GitHub's public API (one request, cached for 10 minutes); clicking the count opens the issue to vote. Patterns without an issue show no count.
+- **Votes (★):** on the hosting website (btlstudios.org), the star on a pattern is a favourite on that device and a vote. One vote per browser per pattern; un-starring takes it back. Counts come from the site's vote service (see HOSTING.md). Other copies of the page just keep favourites.
 
 ## Troubleshooting
 

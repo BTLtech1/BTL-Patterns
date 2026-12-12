@@ -18,7 +18,7 @@ cp -r patterns-src/site/. public/patterns/
 | File | What it's for |
 | --- | --- |
 | `theme.css` | Colours and font, as CSS variables. The list is in the file. Fonts must come from the same website. |
-| `site.json` | The host's own home link in the footer, and the Submit service if there is one: `{"home": {"name": "BTL Studios", "url": "https://btlstudios.org/"}, "submit": {"url": "/api/patterns/submit"}}`. Use `{"home": null}` for no link. Only `https://` or same-site links are shown, and the submit URL must be on the same site (starts with `/`). |
+| `site.json` | The host's own home link in the footer, and its services if it has them: `{"home": {"name": "BTL Studios", "url": "https://btlstudios.org/"}, "submit": {"url": "/api/patterns/submit"}, "votes": {"list": "/api/patterns/votes", "vote": "/api/patterns/vote"}}`. Use `{"home": null}` for no link. Only `https://` or same-site links are shown, and the service URLs must be on the same site (start with `/`). Without them the page still works: no Send button (GitHub only), and the star is just a favourite on that device. |
 
 Everything else stays as published. Changes to the page, the engine or the patterns go through this repo, so every copy of the library behaves the same and the safety rules exist in one place.
 
@@ -27,7 +27,7 @@ Everything else stays as published. Changes to the page, the engine or the patte
 The page carries its own Content-Security-Policy (in `index.html`). Patterns run in a sandboxed Web Worker built from a blob, which needs:
 
 - `script-src 'self' 'unsafe-eval' blob:` and `worker-src 'self' blob:`
-- `connect-src 'self' https://api.github.com` (vote counts)
+- `connect-src 'self'` (the library, and the host's Submit and vote services)
 
 If the host adds its own CSP **header**, the browser applies both, so the header must allow the same things for `/patterns/`, or patterns won't play. Don't add `'unsafe-inline'` scripts or other sites; the page doesn't need them.
 
@@ -41,4 +41,11 @@ If the host adds its own CSP **header**, the browser applies both, so the header
 - Run `parse` on it and refuse anything with errors: that includes the name word filter (`badWords`) and the 32 KB limit. Flashing patterns are allowed (they're labelled), so don't refuse those.
 - Library patterns also need a description (15+ characters) and 1 to `MAX_TAGS` tags, all from `TAGS` (both exported by the engine). The page asks for these; check them in the Worker too, or the pull request's check will fail.
 - Pull requests from submissions add only the `.btlfx` file to `site/library/`. The library list is rebuilt automatically when BTL merges.
+- **New versions:** the first Send's `editLink` (`.../patterns/#/update/<id>/<token>`) opens the editor in update mode. The page takes the token out of the address bar, keeps it in memory only, keeps the id fixed, asks for a higher version, and sends `{"pattern": "<text>", "edit": "<token>"}`. Reply 403 if the token doesn't match the id, and 422 with `"Please raise the version number above X"` if the version didn't go up; the page shows `error` as it is.
 - The bot check (Cloudflare Turnstile) needs a change to the page and its CSP. When the Worker is ready, ask the coding side to add it; don't add scripts to the page yourself.
+
+## Votes
+
+- `GET <votes.list>` → `{"ok": true, "votes": {"<library id>": <count>, ...}}`. The page reads it once per visit.
+- `POST <votes.vote>` with `{"id": "<library id>", "device": "<random id>", "on": true|false}` → `{"ok": true, "id", "votes": <count>, "on"}`, or `{"ok": false, "error": "..."}` (429 when too many). The device id is 16-100 characters of `A-Z a-z 0-9 _ -`, made once per browser and kept in its storage.
+- On the page, the ☆ on each pattern is both: a favourite on that device and, where the host takes votes, a vote. Un-starring takes the vote back. The count shows next to the star, and "Most votes" / "Crowd favourites" sort by it.

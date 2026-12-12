@@ -162,3 +162,17 @@ ul.cautions li{color:var(--warn)}
 .heroname{font-weight:700;font-size:17px;color:var(--ink)}
 .herocount{font-size:13px;margin-left:6px}
 .herodesc{margin:2px 0 0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fav .favn{font-size:13px;margin-left:5px;color:var(--ink);font-variant-numeric:tabular-nums}
+.fav{display:inline-flex;align-items:center;justify-content:center;padding:0 9px}
+.editlink{margin-top:10px;padding:12px 14px;border:1px solid var(--acc);border-radius:8px;background:rgba(255,181,71,.08);color:var(--ink)}
+.editrow{display:flex;gap:8px}
+.editrow input{flex:1;min-width:0;font:13px ui-monospace,SFMono-Regular,Consolas,monospace}
+/* "Try them in person": the pause after the first few patterns */
+.gatewrap{grid-column:1/-1;position:relative;min-height:340px}
+.gatewrap .gated{filter:blur(10px) brightness(.45);pointer-events:none;user-select:none;transition:filter .5s ease}
+.gatewrap .gated.open{filter:none;pointer-events:auto;user-select:auto}
+.gatepanel{position:absolute;top:28px;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 8px));background:var(--panel);border:1px solid var(--acc);border-radius:10px;padding:20px 22px;box-shadow:0 18px 60px rgba(0,0,0,.55)}
+.gatepanel h2{margin:0 0 6px;font-size:22px}
+.gatepanel p{margin:0 0 14px}
+.gatepanel .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+@media (prefers-reduced-motion:reduce){.gatewrap .gated{transition:none}}

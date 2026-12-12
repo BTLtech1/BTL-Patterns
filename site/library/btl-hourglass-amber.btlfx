@@ -1,4 +1,4 @@
-/* btlfx {"btlfx": 1, "id": "btl-hourglass-amber", "name": "BTL Hourglass Amber", "version": "1.1.0", "author": "BTL", "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.", "tags": ["sand", "particles", "calm", "amber", "warm"], "leds": 150,
+/* btlfx {"btlfx": 1, "id": "btl-hourglass-amber", "name": "BTL Hourglass Amber", "version": "1.2.0", "author": "BTL", "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.", "tags": ["sand", "particles", "calm", "amber", "warm"], "leds": 150,
   "params": [
     {"id": "interval", "label": "Time between drips", "min": 0.1, "max": 3, "default": 0.5, "step": 0.1, "unit": "s"},
     {"id": "amount", "label": "How much sand", "min": 0.1, "max": 0.9, "default": 0.6, "step": 0.05},
@@ -17,8 +17,10 @@ let ends, d, flying, timer, wait, M, amountWas;
 function setup() { build(); }
 
 function build() {
+  sh = null;
   if (layout.kind === "matrix" && layout.rows >= 6) { build2D(); return; }
   grid = null;
+  if (layout.kind === "shelves" && layout.rows === 3 && layout.cols >= 4) { buildShelves(); return; }
   M = Math.max(1, Math.min(N - 2, Math.round(N * params.amount)));
   ends = [[], []];
   for (let j = 0; j < M; j++) ends[1].push({ j, c: j / M, end: 1, glow: 0 });
@@ -47,6 +49,7 @@ function render(dt, t) {
   if (params.amount !== amountWas) build();
   dt = Math.min(dt, 0.05);
   if (grid) { render2D(dt, t); return; }
+  if (sh) { renderShelves(dt, t); return; }
   const g = params.gravity, dest = ends[d];
 
   if (wait > 0) { wait -= dt; if (wait <= 0) { d = 1 - d; timer = 0; } }
@@ -113,7 +116,8 @@ function paint(s, led, t, v) {
 // The LEDs of a matrix are wired back and forth (serpentine), so sand moving along the LED numbers would
 // zigzag. With 6 or more rows the sand lives on a grid instead: grains fall straight down, slide off the
 // sides of piles, and pass one at a time through the neck in the middle row (the glass around the neck is
-// a faint line). When the top is empty it waits, then turns over. Strip, ring and shelves use the 1D sand.
+// a faint line). When the top is empty it waits, then turns over. Shelves have their own version (below);
+// strip and ring use the 1D sand.
 let grid = null;
 function build2D() {
   const W = layout.cols, H = layout.rows, at = new Int32Array(W * H).fill(-1);
@@ -187,4 +191,79 @@ function render2D(dt, t) {
     s.glow *= 0.92;
     paint(s, G.at[k], t, s.mv ? 1 : 0.55 + 0.15 * noise(s.j * 0.61) + s.glow * 0.3);
   }
+}
+
+// ---------- On shelves: three bars, like an hourglass on its side stacked up ----------
+// The sand starts on the top shelf. It drains from the middle (the pile closes in from both sides), each
+// grain shows as one short soft glow on the middle shelf as it falls past, then lands in the middle of the
+// bottom shelf, where the pile grows outwards. When the top is empty it waits, then turns over.
+let sh = null;
+function buildShelves() {
+  const W = layout.cols, at = [[], [], []];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < W; c++) at[r][c] = -1;
+  for (let i = 0; i < N; i++) {
+    const r = Math.min(2, Math.max(0, Math.round((1 - layout.y[i]) * 2)));   // 0 = bottom shelf, 2 = top
+    at[r][Math.round(layout.x[i] * (W - 1))] = i;
+  }
+  // only use columns every shelf has (the top one can be shorter when the LEDs don't divide by 3)
+  let lo = 0, hi = W - 1;
+  while (lo < hi && at.some(row => row[lo] < 0)) lo++;
+  while (hi > lo && at.some(row => row[hi] < 0)) hi--;
+  const span = hi - lo + 1, m = Math.max(1, Math.min(span - 1, Math.round(span * params.amount)));
+  const piles = [[], [], []];
+  for (let j = 0; j < m; j++) piles[2].push({ j, c: j / m, end: 1, glow: 0, x: 0 });
+  amountWas = params.amount;
+  sh = { at, lo, hi, mid: (lo + hi) / 2, piles, src: 2, dst: 0, falling: [], timer: 0, wait: 0, m };
+  place(piles[2], true);
+}
+// Where each grain of a pile should be: a solid block centred on the middle.
+function place(pile, snap) {
+  const start = Math.round(sh.mid - (pile.length - 1) / 2);
+  for (let k = 0; k < pile.length; k++) { pile[k].tx = start + k; if (snap) pile[k].x = pile[k].tx; }
+}
+function renderShelves(dt, t) {
+  const S = sh, g = params.gravity, H = 12;   // the fall from one end shelf to the other, in LEDs
+  const fallT = Math.sqrt(2 * H / g);
+  if (S.wait > 0) { S.wait -= dt; if (S.wait <= 0) { const s = S.src; S.src = S.dst; S.dst = s; S.timer = 0; } }
+  else {
+    S.timer += dt;
+    const src = S.piles[S.src];
+    if (S.timer >= params.interval && src.length) {
+      S.timer = 0;
+      const s = src.splice(Math.floor(src.length / 2), 1)[0];   // from the middle, where the neck is
+      s.f = 0; s.x = s.tx; place(src, false);
+      S.falling.push(s);
+    }
+    if (!src.length && !S.falling.length) S.wait = 1.2;
+  }
+  for (let k = S.falling.length - 1; k >= 0; k--) {
+    const s = S.falling[k];
+    s.f += dt;
+    if (s.f >= fallT) {   // lands in the middle of the other pile, which spreads out to make room
+      S.falling.splice(k, 1);
+      const dst = S.piles[S.dst];
+      s.end = S.dst === 0 ? 0 : 1; s.glow = 1;
+      dst.splice(Math.floor(dst.length / 2), 0, s);
+      place(dst, false);
+      s.x = Math.round(S.mid);
+    }
+  }
+  clear();
+  const ease = Math.min(1, dt * 10);
+  for (const r of [0, 2]) {
+    for (const s of S.piles[r]) {
+      s.x += (s.tx - s.x) * ease;
+      s.glow *= 0.92;
+      const led = S.at[r][Math.max(S.lo, Math.min(S.hi, Math.round(s.x)))];
+      if (led >= 0) paint(s, led, t, 0.55 + 0.15 * noise(s.j * 0.61) + s.glow * 0.3);
+    }
+  }
+  // a falling grain glows briefly on the middle shelf as it passes (a soft bump, about 0.2 s, no flash)
+  const midLed = S.at[1][Math.round(S.mid)];
+  let best = null, bv = 0;
+  for (const s of S.falling) {
+    const v = Math.exp(-Math.pow((s.f - fallT * 0.71) / 0.07, 2));   // halfway down in distance is 71% of the time
+    if (v > bv) { bv = v; best = s; }
+  }
+  if (best && bv > 0.02 && midLed >= 0) paint(best, midLed, t, bv * 0.9);
 }

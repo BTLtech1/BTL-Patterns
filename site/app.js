@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.10.0";
+  const APP_VERSION = "0.11.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -15,12 +15,34 @@
   // The hosting website's own home link, from site.json (optional; see HOSTING.md). Only plain https or
   // same-site links are used, so a bad site.json can't turn the link into a script.
   let SITE = {};
-  fetch("site.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(s => {
+  const siteReady = fetch("site.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(s => {
     SITE = s || {};
     const a = document.getElementById("homeLink"), u = s && s.home && String(s.home.url || ""), n = s && s.home && String(s.home.name || "");
     if (!a || !u || !n || !(/^https:\/\//.test(u) || /^\.{0,2}\//.test(u))) return;
     a.href = u; a.textContent = n.slice(0, 40); a.hidden = false; log("info", "Home link: " + n);
   }).catch(() => {});
+
+  // A service on the hosting site (site.json): same-site paths only, since the page's CSP allows nothing else.
+  const sitePath = (u) => typeof u === "string" && /^\/[^/\\]/.test(u) ? u : null;
+
+  /* A private "send a new version" link (#/update/<id>/<token>, from the first Send) opens the editor
+   * in update mode. The token lives only in memory for this tab and is taken out of the address bar. */
+  let editing = null;   // {id, token, version (the library's, if it's there)}
+  const verNums = v => String(v || "0.0.0").split(".").map(n => +n || 0);
+  function newerVersion(a, b) { const x = verNums(a), y = verNums(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; }
+  function raiseVersion(v) { const x = verNums(v); return x[0] + "." + x[1] + "." + (x[2] + 1); }
+
+  /* "Try them in person": on the main list, after the first few patterns, the rest are blurred behind
+   * a short note from BTL. It's for casual browsing only, so it's skipped for anyone who came in through
+   * a link to a pattern, a share link, a playlist or a toy (for this visit), and for searches and
+   * filters. "Keep browsing" hides it on this browser for 30 days. */
+  const GATE_SHOW = 4, GATE_DAYS = 30;
+  const cameByLink = (() => {
+    try {
+      if (/^#\/(p|s|l|t|update)\//.test(location.hash)) sessionStorage.setItem("btlfx.byLink", "1");
+      return sessionStorage.getItem("btlfx.byLink") === "1";
+    } catch (e) { return /^#\/(p|s|l|t|update)\//.test(location.hash); }
+  })();
 
   // ------------------------------------------------------------------ small helpers
   function h(tag, attrs, ...kids) {
@@ -231,29 +253,91 @@
   function markSeen(item) { const m = store.get("seen", {}) || {}; m[item.meta.id] = item.meta.version; store.set("seen", m); }
   const statusOf = (m, i) => !(i.meta.id in m) ? "new" : m[i.meta.id] !== i.meta.version ? "updated" : null;
   const favs = () => new Set(store.get("favs", []));
+  const gateDue = () => !cameByLink && Date.now() - (+store.get("inPerson", 0) || 0) > GATE_DAYS * 864e5;
+  // The few shown before the pause: BTL's picks first, then ones that don't share a tag, so it's a mix.
+  function variedFew(list, n) {
+    const out = [], used = new Set(), calm = list.filter(i => !i.flashing);
+    const take = i => { out.push(i); (i.meta.tags || []).forEach(t => used.add(t)); };
+    calm.filter(i => i.pick).sort((a, b) => a.pick - b.pick).forEach(i => { if (out.length < n) take(i); });
+    for (const i of calm) if (out.length < n && !out.includes(i) && !(i.meta.tags || []).some(t => used.has(t))) take(i);
+    for (const i of calm) if (out.length < n && !out.includes(i) && !used.has((i.meta.tags || [])[0])) take(i);
+    for (const i of list) if (out.length < n && !out.includes(i)) take(i);
+    return out;
+  }
   function toggleFav(id) { const f = favs(); if (f.has(id)) f.delete(id); else f.add(id); store.set("favs", [...f]); return f.has(id); }
 
-  /* Public votes are 👍 reactions on one GitHub issue per pattern, titled "Vote: <pattern id>" and
-   * labelled "pattern-vote". One read-only request (cached 10 minutes) gets all the counts; voting
-   * opens the issue on GitHub. No issues yet = no vote counts shown. */
+  /* Votes come from the hosting site's vote service (site.json "votes": {"list": "/...", "vote": "/..."}).
+   * One vote per browser per pattern: the browser gets a random id, kept on this device, and the page
+   * remembers which patterns it voted for. Starring a pattern votes for it; un-starring takes it back.
+   * Without the service (other copies of the page) the star is just a favourite on this device. */
   let votesCache = null;
+  const voteUrls = () => { const v = SITE.votes || {}; return { list: sitePath(v.list), vote: sitePath(v.vote) }; };
   async function loadVotes() {
     if (votesCache) return votesCache;
-    const cached = (() => { try { const c = JSON.parse(sessionStorage.getItem("btlfx.votes") || "null"); return c && Date.now() - c.at < 600000 ? c.v : null; } catch (e) { return null; } })();
-    if (cached) return (votesCache = new Map(cached));
+    await siteReady;
+    const u = voteUrls().list;
+    if (!u) return (votesCache = new Map());
     try {
-      const r = await fetch("https://api.github.com/repos/BTLtech1/BTL-Patterns/issues?labels=pattern-vote&state=all&per_page=100", { headers: { Accept: "application/vnd.github+json" } });
-      if (!r.ok) throw new Error("GitHub " + r.status);
-      const list = await r.json();
-      const v = [];
-      for (const is of Array.isArray(list) ? list : []) {
-        const m = /^Vote:\s*([a-z0-9-]+)\s*$/.exec(String(is.title || ""));
-        if (m && is.html_url && String(is.html_url).startsWith("https://github.com/")) v.push([m[1], { count: (is.reactions && +is.reactions["+1"]) || 0, url: String(is.html_url) }]);
-      }
-      try { sessionStorage.setItem("btlfx.votes", JSON.stringify({ at: Date.now(), v })); } catch (e) { /* ignore */ }
+      const r = await fetch(u, { cache: "no-cache" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok || !j.votes || typeof j.votes !== "object") throw new Error(j.error || "status " + r.status);
+      const v = Object.entries(j.votes).filter(([id, n]) => /^[a-z0-9-]{1,48}$/.test(id) && Number.isFinite(+n)).map(([id, n]) => [id, { count: Math.max(0, Math.round(+n)) }]);
       log("info", "Votes loaded", { patterns: v.length });
       return (votesCache = new Map(v));
     } catch (e) { log("warn", "Votes unavailable: " + e.message); return (votesCache = new Map()); }
+  }
+  function deviceId() {
+    let d = store.get("device", null);
+    if (typeof d !== "string" || !/^[A-Za-z0-9_-]{16,100}$/.test(d)) {
+      const b = new Uint8Array(18); crypto.getRandomValues(b);
+      d = btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      store.set("device", d);
+    }
+    return d;
+  }
+  const voted = () => new Set(store.get("voted", []));
+  // Sends this device's vote; returns the new count, or null if there's no vote service here.
+  async function sendVote(id, on) {
+    const u = voteUrls().vote;
+    if (!u) return null;
+    const r = await fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, device: deviceId(), on: !!on }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || (r.status === 429 ? "Too many votes at once. Try again in a minute." : "The vote didn't go through (" + r.status + ")."));
+    const v = voted(); if (j.on) v.add(id); else v.delete(id); store.set("voted", [...v]);
+    if (votesCache) votesCache.set(id, { count: +j.votes || 0 });
+    return +j.votes || 0;
+  }
+  // The private link from the first Send, shown so it's hard to miss.
+  function editLinkBox(link) {
+    const copy = h("button", { class: "btn", type: "button", onclick: async () => {
+      try { await navigator.clipboard.writeText(link); toast("Private link copied. Keep it somewhere safe."); } catch (e) { toast("Couldn't copy: select the link and copy it yourself."); }
+    } }, "Copy link");
+    return h("div", { class: "editlink" },
+      h("b", {}, "Keep this private link"),
+      h("p", { style: "margin:4px 0 8px" }, "It's the only way to send a new version of this pattern later. Anyone who has it can do that, so don't share it, and save it somewhere (it isn't shown again)."),
+      h("div", { class: "editrow" }, h("input", { type: "text", readonly: true, value: link, "aria-label": "Your private link", onfocus: e => e.target.select() }), copy));
+  }
+
+  /* The star on a card or a pattern's page: a favourite on this device, and a vote where the site
+   * takes votes. Shows the vote count next to it when there is one. */
+  function starButton(item, onChange) {
+    const id = item.meta.id, b = h("button", { class: "fav", type: "button" });
+    const paint = () => {
+      const on = favs().has(id), c = votesCache && votesCache.get(id), canVote = !!voteUrls().vote;
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.title = canVote ? (on ? "Starred: your vote counts. Tap to take it back." : "Star it: saves it to your favourites and votes for it") : "Favourite (saved on this device)";
+      b.setAttribute("aria-label", (on ? "Unstar " : "Star ") + item.meta.name);
+      put(b, on ? "★" : "☆", c && c.count ? h("span", { class: "favn" }, String(c.count)) : null);
+    };
+    b.onclick = async () => {
+      const on = toggleFav(id); paint(); if (onChange) onChange();
+      const wasVoted = voted().has(id);
+      if (on === wasVoted || !voteUrls().vote) return;
+      try { await sendVote(id, on); paint(); }
+      catch (e) { toast(e.message); log("warn", "Vote failed: " + e.message); }
+    };
+    paint(); b._paint = paint;
+    return b;
   }
 
   // Minimal .zip writer ("stored", no compression): pattern files are small text.
@@ -357,7 +441,7 @@
         openOnPad("patterns/l/" + secs + "/" + list.map(i => i.meta.id).join(",") + (withFlash.checked ? "&ok" : ""));
       } }, "Play these on my lights");
       put(theseBox,
-        h("p", { class: "muted", style: "margin:0;flex:1 1 18em" }, h("b", {}, "They look much better on real lights than on a screen. "),
+        h("p", { class: "muted", style: "margin:0;flex:1 1 18em" }, h("b", {}, "Even better in your room. "),
           "Play the ", n, n === 1 ? " pattern" : " patterns", " shown here on your lights as a playlist, or download them to try in your own setup."),
         h("div", { class: "actions" }, playBtn, secsSel,
           h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + setName() + "-" + localDay() + ".zip", shown) }, "Download these (" + n + ")")),
@@ -451,7 +535,15 @@
         : (a, b) => dateOf(b).localeCompare(dateOf(a)));
       if (filter === "picks") shown = shown.sort((a, b) => a.pick - b.pick);
       if (filter === "crowd") shown = shown.sort((a, b) => ((votes.get(b.meta.id) || {}).count || 0) - ((votes.get(a.meta.id) || {}).count || 0)).slice(0, 20);
-      paintThese(shown);
+      const gate = filter === "all" && !q && shown.length > GATE_SHOW && gateDue();
+      let gated = null;
+      if (gate) {
+        const few = variedFew(shown, GATE_SHOW);
+        shown = few.concat(shown.filter(i => !few.includes(i)));
+        gated = makeGate(few);
+        put(theseBox);
+      } else if (filter === "all" && !q) { lastShown = shown; put(theseBox); }   // the main list: the pause above replaces the playlist row
+      else paintThese(shown);
       if (!shown.length) grid.append(h("p", { class: "muted" }, filter === "favs" ? "No favourites yet: tap ☆ on a pattern." : "Nothing matches."));
       cardObserver = new IntersectionObserver(entries => entries.forEach(en => {
         const c = en.target._card;
@@ -459,12 +551,11 @@
         else { c.stop(); clearTimeout(c.seenTimer); c.seenTimer = null; }
       }), { rootMargin: "100px" });
       for (const item of shown) {
-        const st = statusOf(seen, item), vote = votes.get(item.meta.id);
+        const st = statusOf(seen, item);
         const canvas = h("canvas", { "aria-label": "Preview of " + item.meta.name, role: "img" });
         const pickBadge = () => item.pick ? h("span", { class: "badge pick", title: "Hand-picked by BTL" }, "BTL's pick") : null;
         const badges = h("div", { class: "badges" }, pickBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, badgesFor(null));
-        const favBtn = h("button", { class: "fav", type: "button", "aria-pressed": fv.has(item.meta.id) ? "true" : "false", title: "Favourite (saved on this device)", "aria-label": "Favourite " + item.meta.name,
-          onclick: () => { const on = toggleFav(item.meta.id); favBtn.setAttribute("aria-pressed", on ? "true" : "false"); favBtn.textContent = on ? "★" : "☆"; paintChips(); } }, fv.has(item.meta.id) ? "★" : "☆");
+        const favBtn = starButton(item, paintChips);
         const card = h("div", { class: "card" + (prefs.shape === "strip" ? "" : " tall") },
           h("a", { class: "cardlink", href: "#/p/" + item.meta.id }, canvas,
             h("div", { class: "body" },
@@ -473,8 +564,7 @@
               h("div", { class: "desc" }, item.meta.description || ""),
               h("div", { class: "muted", style: "font-size:13px" }, (item.meta.author ? "by " + item.meta.author + " · " : "") + "v" + item.meta.version + (dateOf(item) ? " · " + (item.updated ? "updated " : "added ") + fmtDate(dateOf(item)) : "")),
               badges)),
-          h("div", { class: "cardbar" }, favBtn,
-            vote ? h("a", { class: "vote", href: vote.url, target: "_blank", rel: "noopener", title: "Vote on GitHub with a 👍 (free account)" }, "▲ " + vote.count) : null));
+          h("div", { class: "cardbar" }, favBtn));
         let pl = null;
         // Flashing patterns never animate by themselves: the card shows a note, and the pattern's own
         // page asks before playing it.
@@ -493,9 +583,35 @@
           stop() { if (pl) { pl.stop(); pl = null; } },
           seen() { if (st) markSeen(item); },   // seen once it's been on screen a moment (its badge stays until the next visit)
         };
-        grid.append(card);
-        cardObserver.observe(card);
+        if (gated && shown.indexOf(item) >= GATE_SHOW) gated.add(card);
+        else { grid.append(card); cardObserver.observe(card); }
       }
+      if (gated) grid.append(gated.box);
+    }
+    // The pause after the first few: the rest sit blurred (not playing, hidden from screen readers)
+    // under a note from BTL, until Keep browsing.
+    function makeGate(few) {
+      const cards = [];
+      const inner = h("div", { class: "grid gated", "aria-hidden": "true", inert: "" });
+      const title = h("h2", { id: "gateTitle" }, "Try them in person");
+      const playBtn = h("button", { class: "btn main", type: "button", onclick: () => openOnPad("patterns/l/" + (+secsSel.value) + "/" + few.map(i => i.meta.id).join(",")) }, "Play these " + few.length + " on my lights");
+      const panel = h("div", { class: "gatepanel", role: "region", "aria-labelledby": "gateTitle" },
+        title,
+        h("p", {}, "Please consider discovering lights in person instead of on a screen. It's far more enjoyable, in my opinion. — BTL"),
+        h("div", { class: "actions" }, playBtn, secsSel,
+          h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", few) }, "Download these " + few.length)),
+        h("button", { class: "link", type: "button", onclick: release }, "Keep browsing"));
+      const box = h("div", { class: "gatewrap" }, inner, panel);
+      function release() {
+        store.set("inPerson", Date.now());
+        log("info", "Keep browsing: pause hidden for " + GATE_DAYS + " days");
+        inner.removeAttribute("inert"); inner.removeAttribute("aria-hidden"); inner.classList.add("open");
+        panel.remove();
+        cards.forEach(c => cardObserver.observe(c));
+        const first = cards[0] && cards[0].querySelector("a");
+        if (first) first.focus({ preventScroll: true });
+      }
+      return { box, add(card) { cards.push(card); inner.append(card); } };
     }
     render();
   }
@@ -602,7 +718,7 @@
     // issue (needs a free account) or, when the hosting site has a Submit service (site.json
     // "submit": {"url": "/..."}), straight to it. Only offered for patterns not in the library.
     const sendBox = h("div", { class: "sendbox", hidden: true });
-    const submit = opts.origin !== "library" ? h("button", { class: "btn", type: "button", onclick: () => { sendBox.hidden = !sendBox.hidden; if (!sendBox.hidden) fillSend(); } }, "Send to BTL for the library") : null;
+    const submit = opts.origin !== "library" ? h("button", { class: "btn", type: "button", onclick: () => { sendBox.hidden = !sendBox.hidden; if (!sendBox.hidden) fillSend(); } }, editing && opts.origin === "editor" ? "Send the new version to BTL" : "Send to BTL for the library") : null;
     function fillSend() {
       const nameIn = h("input", { type: "text", maxlength: 48, value: meta.name || "", required: true });
       const authorIn = h("input", { type: "text", maxlength: 40, value: meta.author || "", placeholder: "Leave blank to stay anonymous" });
@@ -624,9 +740,11 @@
         if (!okIn.checked) throw new Error("Tick the box to confirm you can share it.");
         const r = await fullCheck;
         if (!r.ok) throw new Error("Fix what the check found first (see Safety).");
-        const text = BT.setMeta(opts.text, { name, author: author || null, id: BT.slugify(name), description, tags: [...picked] });
+        const ed = editing && opts.origin === "editor" ? editing : null;
+        const text = BT.setMeta(opts.text, { name, author: author || null, id: ed ? ed.id : BT.slugify(name), description, tags: [...picked] });
         const p = BT.parse(text);
         if (p.errors.length) throw new Error(p.errors.join(" "));
+        if (ed && ed.version && !newerVersion(p.meta.version, ed.version)) throw new Error("Please raise the version number above " + ed.version + " (in the header at the top of the code), then press Check and preview again.");
         return { text, meta: p.meta, r };
       };
       const viaGitHub = h("button", { class: "btn", type: "button", title: "Opens GitHub with everything filled in (free account needed)", onclick: async () => {
@@ -651,11 +769,13 @@
         try {
           const { text, meta: m } = await prepared();
           btn.disabled = true; put(msgBox, "Sending…");
-          const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pattern: text }) });
+          const ed = editing && opts.origin === "editor" ? editing : null;
+          const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ed ? { pattern: text, edit: ed.token } : { pattern: text }) });
           const j = await res.json().catch(() => ({}));
-          if (!res.ok || !j.ok) throw new Error(j.error || "The server said no (" + res.status + ").");
+          if (!res.ok || !j.ok) throw new Error(j.error || (res.status === 403 ? "That private link doesn't match this pattern. Use the link you got when you first sent it." : "The server said no (" + res.status + ")."));
           log("info", "Submitted through the site", { id: m.id });
-          put(msgBox, h("b", {}, "Sent, thank you! "), "BTL will review it. ", j.editLink ? h("span", {}, "Keep this private link to send a new version later: ", h("a", { href: j.editLink }, j.editLink)) : null);
+          const link = typeof j.editLink === "string" && /^https:\/\/[^\s"<>]+$/.test(j.editLink) ? j.editLink : null;
+          put(msgBox, h("p", { style: "margin:0" }, h("b", {}, ed ? "New version sent, thank you! " : "Sent, thank you! "), "BTL will review it."), link ? editLinkBox(link) : null);
         } catch (e) { btn.disabled = false; put(msgBox, h("span", { style: "color:var(--bad)" }, e.message)); }
       } }, "Send") : null;
       put(sendBox,
@@ -664,7 +784,8 @@
         h("label", {}, "Description"), descIn,
         h("label", {}, "Tags ", h("span", { class: "muted" }, "(up to " + BT.MAX_TAGS + ")")), tagBox,
         h("label", { class: "chk" }, okIn, h("span", {}, "I made this, or have permission to share it, under the ", h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/blob/main/LICENSE", target: "_blank", rel: "noopener" }, "MIT licence"), ".")),
-        h("div", { class: "actions" }, viaSite, viaGitHub),
+        h("div", { class: "actions" }, viaSite, editing && opts.origin === "editor" ? null : viaGitHub),
+        editing && opts.origin === "editor" && !url ? h("p", { style: "color:var(--bad);margin:4px 0 0" }, "Sending a new version needs this website's Send service, which isn't available here.") : null,
         h("p", { class: "muted", style: "font-size:13px;margin:4px 0 0" }, url ? "Send needs no account. " : "", "Or add the file to the library yourself with a pull request on ",
           h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/blob/main/CONTRIBUTING.md", target: "_blank", rel: "noopener" }, "GitHub"), "."),
         msgBox);
@@ -686,7 +807,7 @@
         h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, meta.name),
         h("div", { class: "muted", style: "font-size:14px" }, (meta.author ? "by " + meta.author + " · " : "") + "version " + meta.version + (meta.audio ? " · reacts to music" : "")),
         meta.description ? h("p", {}, meta.description) : null,
-        h("div", { class: "actions" }, lightsBtn, shareBtn, dlBtn, remix, submit), sendBox),
+        h("div", { class: "actions" }, opts.origin === "library" ? starButton({ meta }) : null, lightsBtn, shareBtn, dlBtn, remix, submit), sendBox),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
       h("div", { class: "panel" }, h("h2", {}, "Safety"), report),
       h("div", { class: "panel" }, h("details", {}, h("summary", {}, "Show the code"), h("pre", { class: "code" }, opts.text))));
@@ -873,6 +994,17 @@
     'function pixel(i, x, y) {\n' +
     '  hsv(x * params.size - now() * params.speed, 1, wave(x * 3 + now()) * 0.8 + 0.2);\n' +
     '}\n';
+  async function startUpdate(rest) {
+    const m = /^([a-z0-9-]{1,48})\/([A-Za-z0-9_-]{8,200})$/.exec(rest);
+    history.replaceState(null, "", location.pathname + location.search + "#/make");   // the token stays out of the address bar and history
+    if (!m) { editing = null; toast("That private link isn't complete. Copy the whole link and try again."); showMake(); return; }
+    editing = { id: m[1], token: m[2], version: null };
+    let item = null;
+    try { item = (await loadLibrary()).find(i => i.meta.id === editing.id) || null; } catch (e) { log("warn", "Library unavailable for update: " + e.message); }
+    if (item) { editing.version = item.meta.version; store.set("draft", item.text); }
+    log("info", "Update mode", { id: editing.id, inLibrary: !!item });
+    showMake();
+  }
   function showMake() {
     setNav("make");
     stopAll();
@@ -912,8 +1044,20 @@
           h("button", { class: "btn", type: "button", onclick: (e) => { e.target.closest(".banner").remove(); v.startPlaying(); } }, "Preview anyway")));
       }
     }
+    const ed = editing;
+    const updBanner = ed ? h("div", { class: "banner" },
+      h("b", {}, "Sending a new version of " + ed.id + ". "),
+      ed.version ? "The library has version " + ed.version + ": raise the version number in the header before you send. " : "Raise the version number in the header before you send. ",
+      h("button", { class: "btn", type: "button", onclick: () => {
+        const p = BT.parse(ta.value);
+        if (!p.meta) { toast("The header at the top is broken, so the version can't be changed."); return; }
+        const from = ed.version && !newerVersion(p.meta.version, ed.version) ? ed.version : p.meta.version;
+        ta.value = BT.setMeta(ta.value, { version: raiseVersion(from) }); store.set("draft", ta.value); toast("Version " + raiseVersion(from)); run();
+      } }, "Raise the version"),
+      " ", h("button", { class: "link", type: "button", onclick: () => { editing = null; showMake(); } }, "Stop (make a new pattern instead)")) : null;
     put(app, 
-      h("h1", {}, "Make or check a pattern"),
+      updBanner,
+      h("h1", {}, ed ? "Send a new version" : "Make or check a pattern"),
       h("p", { class: "muted prose" }, "Paste a pattern someone sent you, drop in a file, or write your own. It runs in a sandbox with no internet access, gets a 20 second test for flashing, speed and power, and then plays. ",
         h("a", { href: "#/about" }, "How patterns work")),
       h("div", { class: "cols", style: "margin:14px 0" }, drop,
@@ -990,7 +1134,7 @@
   // ------------------------------------------------------------------ router
   function route() {
     const hash = location.hash.replace(/^#/, "") || "/";
-    log("info", "Open " + (hash.startsWith("/s/") ? "/s/…" : hash));
+    log("info", "Open " + (hash.startsWith("/s/") ? "/s/…" : hash.startsWith("/update/") ? "/update/…" : hash));
     document.title = "BTL Patterns";
     window.scrollTo(0, 0);
     if (hash.startsWith("/p/")) showPattern(decodeURIComponent(hash.slice(3)));
@@ -999,6 +1143,7 @@
     else if (hash === "/toys") showToys();
     else if (hash.startsWith("/t/")) showToy(decodeURIComponent(hash.slice(3)));
     else if (hash === "/make") showMake();
+    else if (hash.startsWith("/update/")) startUpdate(hash.slice(8));
     else if (hash === "/about") showAbout();
     else showLibrary();
   }
