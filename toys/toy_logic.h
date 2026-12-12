@@ -24,7 +24,7 @@ enum class Mode : uint8_t {
   Toggle,   // draw & erase: every LED the cursor passes flips on/off, so going back over a trail erases it
   Laser,    // laser pointer: one red LED, no trail, darts where you turn it (cats chase it)
   Pacman,   // plays by itself: Pac-Man runs up the strip ahead of four ghosts; a power dot turns them blue and he chases them back; the dial speeds him up a little
-  Beams,    // plays by itself: beams in random colours cross the strip from both ends, slow as they pass through each other and mix into a new colour (never white) where they overlap; the dials set speed and how many
+  Beams,    // plays by itself: beams in random colours cross the strip from both ends, some slow as they pass through each other and mix into a new colour (never white) where they overlap; the dials set speed and how many
   Fusion,   // balls bounce off each other pinball-style, trading colour each bump; once two are close in colour they merge, and a ball that grows too big bursts. The dial takes over one ball to ram the rest
   Pinball,  // each dial is a paddle at one end: knock the balls about; a hard hit makes a ball pass through the others, mixing colours; squeeze them all together and they explode
   Pong,     // a bouncy ball between two paddles: flick your dial out to swing as it arrives (turn back into your wall twice: an ice shard that slows the ball); the harder the swing the faster it flies back. Miss and the other side scores
@@ -570,6 +570,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   // hue = its colour, phase = its length in LEDs. Colours are added where beams overlap, so they mix like
   // light: red + green = yellow, blue + yellow = white.
   static constexpr float BEAM_SLOW = 0.6f;       // how much of its speed a beam loses while crossing another
+  float beamSlowOdds = 0.4f;                     // the chance a beam slows for a crossing; the rest go straight through
   void fireBeam(bool fromTop, float speed, int hue = -1) {
     float top = len * 1.3f; if (speed > top) speed = top;
     int live = 0; for (auto& q : parts) live += q.live;
@@ -586,16 +587,19 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     float hi = hiEnd();
     for (auto& q : parts) {
       if (!q.live) continue;
-      // crossing a beam coming the other way, it eases down to under half speed, then picks back up once clear:
-      // decay holds how much it's slowed (0 = full speed)
+      // crossing a beam coming the other way, some beams ease down to under half speed, then pick back up once
+      // clear; the rest go straight through. Each beam decides once per crossing (kind: 0 = clear, 1 = slowing
+      // for this one, 2 = going straight through). decay holds how much it's slowed (0 = full speed)
       float lo = q.vel > 0 ? q.pos - q.phase : q.pos, up = lo + q.phase; bool meet = false;
       for (auto& o : parts) {
         if (!o.live || &o == &q || (o.vel > 0) == (q.vel > 0)) continue;
         float olo = o.vel > 0 ? o.pos - o.phase : o.pos;
         if (olo < up && olo + o.phase > lo) { meet = true; break; }
       }
+      if (!meet) q.kind = 0;
+      else if (q.kind == 0) q.kind = rand01() < beamSlowOdds ? 1 : 2;
       float k = dt * 5; if (k > 1) k = 1;
-      q.decay += ((meet ? BEAM_SLOW : 0) - q.decay) * k;
+      q.decay += ((q.kind == 1 ? BEAM_SLOW : 0) - q.decay) * k;
       q.pos += q.vel * (1 - q.decay) * dt;
       if (q.vel > 0 ? q.pos - q.phase > hi : q.pos + q.phase < 0) q.live = false;   // its tail has left the strip
     }

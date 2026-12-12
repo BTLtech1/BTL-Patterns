@@ -104,7 +104,7 @@
       "id": "beams",
       "name": "Beams",
       "kind": "auto",
-      "how": "Plays by itself: beams in random colours, lengths and speeds cross the strip from both ends. Where two overlap they blend into a new colour (never white), and they slow down while passing through each other. The toy dial sets their speed, the second dial how many"
+      "how": "Plays by itself: beams in random colours, lengths and speeds cross the strip from both ends. Where two overlap they blend into a new colour (never white), and some of them slow down while passing through each other. The toy dial sets their speed, the second dial how many"
     },
     {
       "mode": 16,
