@@ -1,0 +1,21 @@
+/* btlfx {"btlfx": 1, "id": "ocean-waves", "name": "Ocean Waves", "version": "1.0.0", "author": "BTL",
+  "description": "Rolling blue and teal swells with white foam on the crests.",
+  "tags": ["calm", "blue", "water"], "leds": 150,
+  "params": [
+    {"id": "speed", "label": "Wave speed", "min": 0.02, "max": 0.6, "default": 0.12, "step": 0.01},
+    {"id": "size", "label": "Wave size", "min": 0.5, "max": 6, "default": 2, "step": 0.1},
+    {"id": "foam", "label": "Foam", "min": 0, "max": 1, "default": 0.5, "step": 0.01}
+  ]} */
+
+let tt = 0;
+function frame(dt) { tt += dt * params.speed; }
+
+function pixel(i, x, y) {
+  const s = params.size;
+  const a = wave(x * s - tt);
+  const b = wave(x * s * 1.7 + tt * 0.6 + 0.3);
+  const c = noise(x * s * 6 - tt * 5);
+  const h = (a * 0.6 + b * 0.4);
+  const foam = smoothstep(0.82, 1, h) * params.foam * (0.6 + 0.4 * c);
+  hsv(0.55 + h * 0.08, 1 - foam, 0.12 + h * 0.6 + foam * 0.3);
+}

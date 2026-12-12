@@ -1,0 +1,19 @@
+/* btlfx {"btlfx": 1, "id": "breathe", "name": "Slow Breath", "version": "1.0.0", "author": "BTL",
+  "description": "One colour slowly brightens and dims, like calm breathing. Set the pace to breathe along (4 to 6 breaths a minute is relaxing).",
+  "tags": ["calm", "relax"], "leds": 150,
+  "params": [
+    {"id": "bpm", "label": "Breaths a minute", "min": 3, "max": 15, "default": 5, "step": 0.5},
+    {"id": "hue", "label": "Colour", "min": 0, "max": 1, "default": 0.58, "step": 0.01},
+    {"id": "low", "label": "Lowest brightness", "min": 0, "max": 0.6, "default": 0.12, "step": 0.01}
+  ]} */
+
+let phase = 0;
+function frame(dt) { phase += dt * params.bpm / 60; }
+
+function pixel(i, x, y) {
+  // in-breath a little shorter than the out-breath
+  const p = phase - Math.floor(phase);
+  const b = p < 0.42 ? smoothstep(0, 0.42, p) : 1 - smoothstep(0.42, 1, p);
+  const centre = 1 - Math.abs(x - 0.5) * 0.5;
+  hsv(params.hue, 0.75, params.low + (1 - params.low) * b * centre);
+}

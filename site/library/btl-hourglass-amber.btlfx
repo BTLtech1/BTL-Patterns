@@ -1,0 +1,107 @@
+/* btlfx {"btlfx": 1, "id": "btl-hourglass-amber", "name": "BTL Hourglass Amber", "version": "1.0.0", "author": "BTL", "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.", "tags": ["sand", "particles", "calm", "amber", "warm"], "leds": 150,
+  "params": [
+    {"id": "interval", "label": "Time between drips", "min": 0.1, "max": 3, "default": 0.5, "step": 0.1, "unit": "s"},
+    {"id": "amount", "label": "How much sand", "min": 0.1, "max": 0.9, "default": 0.6, "step": 0.05},
+    {"id": "gravity", "label": "Gravity", "min": 20, "max": 300, "default": 120, "step": 5},
+    {"id": "colors", "label": "Colours", "type": "choice", "default": 0, "options": ["Palette gradient (like WLED)", "One colour", "Two colours", "Three colours", "Rainbow by position", "Disco (moving colours)"]},
+    {"id": "palette", "label": "Palette", "type": "choice", "default": 8, "options": ["Tertiary (WLED 34)", "Fire (WLED 35)", "Sunset (WLED 13)", "Icefire (WLED 36)", "Orange & Teal (WLED 44)", "Orangery (WLED 47)", "Aurora (WLED 50)", "Rainbow", "Amber sand", "Ocean"]},
+    {"id": "shift", "label": "Colour shift", "min": 0, "max": 1, "default": 0.0, "step": 0.01},
+    {"id": "flip", "label": "Change colour when it falls", "type": "toggle", "default": false},
+    {"id": "variety", "label": "Random drip types", "type": "toggle", "default": true}
+  ]} */
+
+// Two piles: ends[0] sits at LED 0, ends[1] at the last LED. Element k of a pile is k LEDs in from
+// its end. Sand falls towards end `d`; when the other pile is empty it waits, then flips.
+let ends, d, flying, timer, wait, M, amountWas;
+
+function setup() { build(); }
+
+function build() {
+  M = Math.max(1, Math.min(N - 2, Math.round(N * params.amount)));
+  ends = [[], []];
+  for (let j = 0; j < M; j++) ends[1].push({ j, c: j / M, end: 1, glow: 0 });
+  d = 0; flying = []; timer = 0; wait = 0; amountWas = params.amount;
+}
+
+const ledOf = (end, k) => end === 0 ? k : N - 1 - k;
+
+// 0 = plain drop, 1 = slam, 2 = soft, 3 = hop
+function release() {
+  const src = ends[1 - d];
+  if (!src.length) return false;
+  const s = src.pop();
+  const led = ledOf(1 - d, src.length);
+  s.u = d === 0 ? led : N - 1 - led;   // distance from the end it falls to
+  let type = 0;
+  if (params.variety) { const r = random(); type = r < 0.4 ? 0 : r < 0.6 ? 1 : r < 0.8 ? 2 : 3; }
+  const g = params.gravity;
+  s.v = type === 1 ? -g * 0.35 : type === 3 ? g * 0.12 : 0;
+  s.type = type; s.b = 0; s.hit = false; s.end = d;
+  flying.push(s);
+  return true;
+}
+
+function render(dt, t) {
+  if (params.amount !== amountWas) build();
+  dt = Math.min(dt, 0.05);
+  const g = params.gravity, dest = ends[d];
+
+  if (wait > 0) { wait -= dt; if (wait <= 0) { d = 1 - d; timer = 0; } }
+  else {
+    timer += dt;
+    if (timer >= params.interval) { timer = 0; release(); }
+    if (!ends[1 - d].length && !flying.length) wait = 1.2;
+  }
+
+  for (let k = flying.length - 1; k >= 0; k--) {
+    const s = flying[k];
+    s.v -= g * dt;
+    s.u += s.v * dt;
+    const top = N - 1 - ends[1 - d].length;   // can't fly into the other pile
+    if (s.u > top) { s.u = top; if (s.v > 0) s.v = -s.v * 0.3; }
+    const surf = dest.length;
+    if (s.u <= surf) {
+      if (s.type === 2 || Math.abs(s.v) < g * 0.06 || s.b > 3) {
+        flying.splice(k, 1); s.end = d; s.glow = 1; dest.push(s); continue;
+      }
+      if (s.type === 1 && !s.hit) {
+        // slam: knock one to three grains off the top of the pile
+        s.hit = true;
+        const kick = Math.min(dest.length, randomInt(1, 3));
+        for (let q = 0; q < kick; q++) {
+          const o = dest.pop();
+          o.u = dest.length + 0.5; o.v = g * (0.1 + random() * 0.2); o.type = 0; o.b = 1; o.hit = true; o.end = d;
+          flying.push(o);
+        }
+        s.u = dest.length; s.v = -s.v * 0.15; s.b++;
+        continue;
+      }
+      const e = s.type === 3 && s.b === 0 ? 0.75 : 0.4;   // hop: one big bounce first
+      s.u = surf; s.v = -s.v * e; s.b++;
+    }
+  }
+
+  clear();
+  for (let e = 0; e < 2; e++) {
+    const pile = ends[e];
+    for (let k = 0; k < pile.length; k++) {
+      const s = pile[k];
+      s.glow *= 0.92;
+      paint(s, ledOf(e, k), t, 0.55 + 0.15 * noise(s.j * 0.61) + s.glow * 0.3);
+    }
+  }
+  for (const s of flying) paint(s, d === 0 ? Math.round(s.u) : N - 1 - Math.round(s.u), t, 1);
+}
+
+// Colour modes follow WLED's PS Hourglass "Color" slider.
+function paint(s, led, t, v) {
+  let p = params.shift;
+  const m = params.colors;
+  if (m === 0) p += s.c;
+  else if (m === 2) p += (s.j % 2) * 0.29;
+  else if (m === 3) p += (s.j % 3) * 0.29;
+  else if (m === 4) p += led / N;
+  else if (m === 5) p += s.c + t * 0.12;
+  if (params.flip && s.end === 0) p += 0.47;
+  setPalette(led, params.palette, p, v);
+}

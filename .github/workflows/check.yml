@@ -1,0 +1,29 @@
+name: Check patterns
+
+# Runs the tests and the safety check on every push and pull request.
+# Uses pull_request (read-only token, no secrets) because pull requests contain other people's code.
+# Never change this to pull_request_target.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Tests
+        run: node --test tests/btlfx.test.mjs
+      - name: Safety check every pattern in the library
+        run: node tools/btlfx-vet.mjs
+      - name: Hosting files are valid
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('site/site.json','utf8'))"
+          grep -q 'href="theme.css"' site/index.html

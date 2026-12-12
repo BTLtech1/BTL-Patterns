@@ -1,0 +1,426 @@
+/* BTL Patterns engine core (btlfx).
+ *
+ * Shared by the browser (inside a locked-down Web Worker) and Node (the vetting tool and tests).
+ * Nothing in here touches the DOM, the network or storage: it parses a pattern file, builds the
+ * pattern's sandbox, runs frames into a float buffer and measures them (flashing, power draw).
+ *
+ * A .btlfx file is plain JavaScript whose first block comment is JSON metadata:
+ *
+ *   / * btlfx {"btlfx":1,"id":"my-pattern","name":"My pattern","version":"1.0.0", ...} * /
+ *   function pixel(i, x, y) { hsv(x + time * params.speed, 1, 1) }
+ *
+ * See docs/FORMAT.md for the full format and the list of helpers.
+ */
+(function (root) {
+  "use strict";
+
+  const VERSION = "0.2.0";   // engine version (shown in the page footer and logs)
+  const FORMAT = 1;          // .btlfx format version this engine reads
+  const MAX_BYTES = 32768;   // pattern files bigger than this are refused
+  const MAX_LEDS = 2048;
+
+  // Words a pattern never needs. Scanned with comments and strings removed. This is only the first
+  // fence: the real protection is where the code runs (a worker with no network, no storage and no
+  // page access, plus the page's Content-Security-Policy).
+  const BANNED = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "import",
+    "require", "eval", "Function", "constructor", "__proto__", "prototype", "globalThis", "self",
+    "window", "document", "postMessage", "setTimeout", "setInterval", "queueMicrotask", "navigator",
+    "location", "indexedDB", "caches", "localStorage", "sessionStorage", "Worker", "SharedWorker",
+    "Proxy", "Reflect", "Atomics", "SharedArrayBuffer", "WebAssembly", "process", "module", "exports",
+    "Buffer", "async", "await", "Promise"];
+  const BANNED_RE = new RegExp("(^|[^A-Za-z0-9_$])(" + BANNED.join("|") + ")(?![A-Za-z0-9_$])");
+
+  // ---------------------------------------------------------------- parsing
+  function parse(text) {
+    const errors = [];
+    if (typeof text !== "string") return { meta: null, code: "", errors: ["Not a text file"] };
+    if (text.length > MAX_BYTES) errors.push("File is too big (" + text.length + " bytes, limit " + MAX_BYTES + ")");
+    const m = /^\s*\/\*\s*btlfx\s*(\{[\s\S]*?\})\s*\*\//.exec(text);
+    if (!m) return { meta: null, code: text, errors: errors.concat(["Missing the /* btlfx {...} */ header at the top"]) };
+    let meta = null;
+    try { meta = JSON.parse(m[1]); } catch (e) { return { meta: null, code: text, errors: errors.concat(["Header isn't valid JSON: " + e.message]) }; }
+    errors.push(...validateMeta(meta));
+    return { meta, code: text, body: text.slice(m.index + m[0].length), headerLines: m[0].split("\n").length - 1 + text.slice(0, m.index).split("\n").length - 1, errors };
+  }
+
+  function validateMeta(meta) {
+    const e = [];
+    if (!meta || typeof meta !== "object") return ["Header must be a JSON object"];
+    if (meta.btlfx !== FORMAT) e.push("Header needs \"btlfx\": " + FORMAT);
+    if (typeof meta.id !== "string" || !/^[a-z0-9][a-z0-9-]{1,47}$/.test(meta.id)) e.push("\"id\" must be 2-48 lowercase letters, digits or dashes");
+    if (typeof meta.name !== "string" || !meta.name.trim() || meta.name.length > 48) e.push("\"name\" is required (48 characters max)");
+    if (typeof meta.version !== "string" || !/^\d+\.\d+\.\d+$/.test(meta.version)) e.push("\"version\" must look like 1.0.0");
+    if (meta.params !== undefined) {
+      if (!Array.isArray(meta.params)) e.push("\"params\" must be a list");
+      else {
+        if (meta.params.length > 12) e.push("At most 12 params");
+        const seen = new Set();
+        meta.params.forEach((p, k) => {
+          const w = "param " + (k + 1) + ": ";
+          if (!p || typeof p.id !== "string" || !/^[a-zA-Z][a-zA-Z0-9_]{0,23}$/.test(p.id)) { e.push(w + "\"id\" must be a short name like speed"); return; }
+          if (seen.has(p.id)) e.push(w + "duplicate id " + p.id);
+          seen.add(p.id);
+          const type = p.type || "range";
+          if (type === "range") {
+            const min = p.min ?? 0, max = p.max ?? 1;
+            if (typeof min !== "number" || typeof max !== "number" || !(max > min)) e.push(w + "needs min < max");
+            if (p.default !== undefined && (typeof p.default !== "number" || p.default < min || p.default > max)) e.push(w + "default must be between min and max");
+          } else if (type === "toggle") {
+            if (p.default !== undefined && typeof p.default !== "boolean") e.push(w + "toggle default must be true or false");
+          } else if (type === "choice") {
+            if (!Array.isArray(p.options) || p.options.length < 2 || p.options.length > 16 || !p.options.every(o => typeof o === "string" && o.length && o.length <= 40))
+              e.push(w + "choice needs 2 to 16 \"options\" (short words)");
+            else if (p.default !== undefined && !(Number.isInteger(p.default) && p.default >= 0 && p.default < p.options.length)) e.push(w + "choice default is the number of an option, starting at 0");
+          } else e.push(w + "type must be range, toggle or choice");
+        });
+      }
+    }
+    return e;
+  }
+
+  function defaultParams(meta) {
+    const out = {};
+    for (const p of (meta && meta.params) || []) {
+      const type = p.type || "range";
+      out[p.id] = type === "toggle" ? !!p.default : type === "choice" ? (p.default | 0) : (p.default ?? ((p.min ?? 0) + (p.max ?? 1)) / 2);
+    }
+    return out;
+  }
+
+  // Remove comments, strings and template literals so the word scan doesn't trip on prose.
+  function stripCode(src) {
+    let out = "", i = 0;
+    const n = src.length;
+    while (i < n) {
+      const c = src[i], d = src[i + 1];
+      if (c === "/" && d === "*") { const j = src.indexOf("*/", i + 2); i = j < 0 ? n : j + 2; out += " "; continue; }
+      if (c === "/" && d === "/") { const j = src.indexOf("\n", i); i = j < 0 ? n : j; continue; }
+      if (c === "\"" || c === "'" || c === "`") {
+        let j = i + 1;
+        while (j < n && src[j] !== c) { if (src[j] === "\\") j++; j++; }
+        if (c === "`" && src.slice(i, j).includes("${")) out += " ${ ";   // template expressions are refused below
+        i = j + 1; out += " \"\" "; continue;
+      }
+      out += c; i++;
+    }
+    return out;
+  }
+
+  function staticCheck(text) {
+    const errors = [], warnings = [];
+    const p = parse(text);
+    errors.push(...p.errors);
+    const code = stripCode(p.body !== undefined ? p.body : text);
+    const lines = code.split("\n");
+    lines.forEach((ln, k) => {
+      const m = BANNED_RE.exec(ln);
+      if (m) errors.push("Line " + (k + 1 + (p.headerLines || 0)) + ": \"" + m[2] + "\" isn't allowed in a pattern");
+    });
+    if (code.includes("${")) errors.push("Template strings with ${...} aren't allowed");
+    if (!/\bfunction\s+(render|pixel)\s*\(/.test(code)) errors.push("A pattern needs a function render(dt, t) or function pixel(i, x, y)");
+    if (/\bwhile\s*\(\s*(true|1)\s*\)/.test(code)) warnings.push("while(true) loops will be stopped if they freeze a frame");
+    return { ok: errors.length === 0, errors, warnings, meta: p.meta };
+  }
+
+  // ---------------------------------------------------------------- layouts
+  // x and y are 0..1 (y = 0 at the top). aspect = width / height of the drawing.
+  function makeLayout(kind, N) {
+    N = Math.max(1, Math.min(MAX_LEDS, N | 0));
+    const x = new Float32Array(N), y = new Float32Array(N);
+    let aspect = 8, rows = 1, cols = N;
+    if (kind === "ring") {
+      aspect = 1;
+      for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2 - Math.PI / 2; x[i] = 0.5 + 0.5 * Math.cos(a); y[i] = 0.5 + 0.5 * Math.sin(a); }
+    } else if (kind === "shelves") {
+      rows = 3; cols = Math.ceil(N / rows); aspect = 2.4;
+      for (let i = 0; i < N; i++) {
+        const r = Math.floor(i / cols), c = i % cols, cc = r % 2 ? cols - 1 - c : c;   // zigzag up the shelves
+        x[i] = cols > 1 ? cc / (cols - 1) : 0.5; y[i] = rows > 1 ? 1 - r / (rows - 1) : 0.5;
+      }
+    } else if (kind === "matrix") {
+      cols = Math.ceil(Math.sqrt(N)); rows = Math.ceil(N / cols); aspect = cols / rows;
+      for (let i = 0; i < N; i++) {
+        const r = Math.floor(i / cols), c = i % cols, cc = r % 2 ? cols - 1 - c : c;   // serpentine
+        x[i] = cols > 1 ? cc / (cols - 1) : 0.5; y[i] = rows > 1 ? r / (rows - 1) : 0.5;
+      }
+    } else {
+      kind = "strip";
+      for (let i = 0; i < N; i++) { x[i] = N > 1 ? i / (N - 1) : 0.5; y[i] = 0.5; }
+    }
+    return { kind, N, x, y, aspect, rows, cols };
+  }
+
+  // ---------------------------------------------------------------- palettes
+  // Gradient palettes as [position 0-255, r, g, b] stops. The first ones are copied from WLED so a
+  // pattern can match a WLED effect's look (WLED palette numbers in brackets).
+  const PALETTES = [
+    ["Tertiary (WLED 34)", [0, 0, 25, 255, 63, 38, 140, 117, 127, 86, 255, 0, 191, 167, 140, 19, 255, 255, 25, 41]],
+    ["Fire (WLED 35)", [0, 0, 0, 0, 46, 77, 0, 0, 96, 177, 0, 0, 108, 196, 38, 9, 119, 215, 76, 19, 146, 235, 115, 29, 174, 255, 153, 41, 188, 255, 178, 41, 202, 255, 204, 41, 218, 255, 230, 41, 234, 255, 255, 41, 244, 255, 255, 143, 255, 255, 255, 255]],
+    ["Sunset (WLED 13)", [0, 181, 0, 0, 22, 218, 85, 0, 51, 255, 170, 0, 85, 211, 85, 77, 135, 167, 0, 169, 198, 73, 0, 188, 255, 0, 0, 207]],
+    ["Icefire (WLED 36)", [0, 0, 0, 0, 59, 0, 51, 117, 119, 0, 102, 255, 149, 38, 153, 255, 180, 86, 204, 255, 217, 167, 230, 255, 255, 255, 255, 255]],
+    ["Orange & Teal (WLED 44)", [0, 0, 150, 92, 55, 0, 150, 92, 200, 255, 72, 0, 255, 255, 72, 0]],
+    ["Orangery (WLED 47)", [0, 255, 95, 23, 30, 255, 82, 0, 60, 223, 13, 8, 90, 144, 44, 2, 120, 255, 110, 17, 150, 255, 69, 0, 180, 158, 13, 11, 210, 241, 82, 17, 255, 213, 37, 4]],
+    ["Aurora (WLED 50)", [0, 1, 5, 45, 64, 0, 200, 23, 128, 0, 255, 0, 170, 0, 243, 45, 200, 0, 135, 7, 255, 1, 5, 45]],
+    ["Rainbow", [0, 255, 0, 0, 42, 255, 255, 0, 85, 0, 255, 0, 128, 0, 255, 255, 170, 0, 0, 255, 213, 255, 0, 255, 255, 255, 0, 0]],
+    ["Amber sand", [0, 120, 30, 0, 90, 255, 85, 0, 170, 255, 120, 10, 230, 255, 150, 40, 255, 200, 70, 0]],
+    ["Ocean", [0, 0, 10, 60, 80, 0, 60, 160, 150, 0, 140, 200, 210, 60, 200, 220, 255, 0, 20, 90]],
+  ];
+  const PAL_INDEX = new Map(PALETTES.map((p, k) => [p[0].toLowerCase(), k]));
+  // Colour from palette `pal` (index or name) at position t (0..1, wraps), into out[o..o+2] as 0..1.
+  function paletteRgb(pal, t, out, o) {
+    let k = typeof pal === "number" ? pal | 0 : PAL_INDEX.get(String(pal).toLowerCase());
+    if (k === undefined || k < 0 || k >= PALETTES.length) k = 0;
+    const st = PALETTES[k][1];
+    let x = (t - Math.floor(t)) * 255;
+    let j = 0;
+    while (j + 4 < st.length && st[j + 4] < x) j += 4;
+    const a = j, b = Math.min(j + 4, st.length - 4);
+    const span = st[b] - st[a], f = span > 0 ? Math.max(0, Math.min(1, (x - st[a]) / span)) : 0;
+    out[o] = (st[a + 1] + (st[b + 1] - st[a + 1]) * f) / 255;
+    out[o + 1] = (st[a + 2] + (st[b + 2] - st[a + 2]) * f) / 255;
+    out[o + 2] = (st[a + 3] + (st[b + 3] - st[a + 3]) * f) / 255;
+  }
+
+  // ---------------------------------------------------------------- helpers given to patterns
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function hsvToRgb(h, s, v, out, o) {
+    h = h - Math.floor(h);
+    s = s < 0 ? 0 : s > 1 ? 1 : s; v = v < 0 ? 0 : v > 1 ? 1 : v;
+    const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+    let r, g, b;
+    switch (i % 6) { case 0: r = v; g = t; b = p; break; case 1: r = q; g = v; b = p; break; case 2: r = p; g = v; b = t; break;
+      case 3: r = p; g = q; b = v; break; case 4: r = t; g = p; b = v; break; default: r = v; g = p; b = q; }
+    out[o] = r; out[o + 1] = g; out[o + 2] = b;
+  }
+
+  function buildApi(state) {
+    const leds = state.leds, N = state.N, rand = state.rand;
+    const perm = new Uint8Array(512);
+    for (let i = 0; i < 256; i++) perm[i] = i;
+    for (let i = 255; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+    for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+    const grad = i => (perm[i & 511] / 255) * 2 - 1;
+    const fadeCurve = t => t * t * t * (t * (t * 6 - 15) + 10);
+    const api = {
+      N, leds, layout: state.layout, params: state.params, audio: state.audio, PI2: Math.PI * 2,
+      time: 0,
+      rgb(r, g, b) { const o = state.cur * 3; leds[o] = r; leds[o + 1] = g; leds[o + 2] = b; },
+      hsv(h, s, v) { hsvToRgb(h, s, v, leds, state.cur * 3); },
+      set(i, r, g, b) { i |= 0; if (i < 0 || i >= N) return; const o = i * 3; leds[o] = r; leds[o + 1] = g; leds[o + 2] = b; },
+      setHSV(i, h, s, v) { i |= 0; if (i < 0 || i >= N) return; hsvToRgb(h, s, v, leds, i * 3); },
+      add(i, r, g, b) { i |= 0; if (i < 0 || i >= N) return; const o = i * 3; leds[o] += r; leds[o + 1] += g; leds[o + 2] += b; },
+      addHSV(i, h, s, v) { i |= 0; if (i < 0 || i >= N) return; const t = state.tmp; hsvToRgb(h, s, v, t, 0); const o = i * 3; leds[o] += t[0]; leds[o + 1] += t[1]; leds[o + 2] += t[2]; },
+      palette(p, t, v) { const o = state.cur * 3; paletteRgb(p, t, leds, o); if (v !== undefined) { leds[o] *= v; leds[o + 1] *= v; leds[o + 2] *= v; } },
+      setPalette(i, p, t, v) { i |= 0; if (i < 0 || i >= N) return; const o = i * 3; paletteRgb(p, t, leds, o); if (v !== undefined) { leds[o] *= v; leds[o + 1] *= v; leds[o + 2] *= v; } },
+      addPalette(i, p, t, v) { i |= 0; if (i < 0 || i >= N) return; const tm = state.tmp; paletteRgb(p, t, tm, 0); const o = i * 3, k = v === undefined ? 1 : v; leds[o] += tm[0] * k; leds[o + 1] += tm[1] * k; leds[o + 2] += tm[2] * k; },
+      PALETTES: PALETTES.map(p => p[0]),
+      get(i, c) { i |= 0; if (i < 0 || i >= N) return 0; return leds[i * 3 + (c | 0)]; },
+      fade(k) { for (let j = 0; j < leds.length; j++) leds[j] *= k; },
+      clear() { leds.fill(0); },
+      clamp: (v, lo, hi) => v < lo ? lo : v > hi ? hi : v,
+      mix: (a, b, t) => a + (b - a) * t,
+      smoothstep: (e0, e1, v) => { const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); },
+      wave: v => (Math.sin((v - Math.floor(v)) * Math.PI * 2) + 1) / 2,
+      tri: v => { v -= Math.floor(v); return v < 0.5 ? v * 2 : 2 - v * 2; },
+      noise(v) { const i = Math.floor(v), f = v - i, u = fadeCurve(f); return ((grad(i) * f + (grad(i + 1) * (f - 1) - grad(i) * f) * u) + 1) / 2; },
+      random: () => rand(),
+      randomInt: (a, b) => a + Math.floor(rand() * (b - a + 1)),
+    };
+    return api;
+  }
+
+  // The pattern's code runs inside this wrapper. The helpers arrive as plain local names; the
+  // pattern's own functions (render, pixel, setup) are read back after its code has run.
+  const NAMES = ["N", "leds", "layout", "params", "audio", "PI2", "rgb", "hsv", "set", "setHSV", "add", "addHSV", "get",
+    "fade", "clear", "clamp", "mix", "smoothstep", "wave", "tri", "noise", "random", "randomInt",
+    "palette", "setPalette", "addPalette", "PALETTES"];
+  const PREAMBLE_LINES = 3;
+  function wrapSource(body) {
+    return "\"use strict\";\nreturn function (api) { const {" + NAMES.join(",") + "} = api; const now = () => api.time;\n" +
+      "let __r = null;\n" + body +
+      "\n;__r = { setup: typeof setup === \"function\" ? setup : null, render: typeof render === \"function\" ? render : null," +
+      " pixel: typeof pixel === \"function\" ? pixel : null, frame: typeof frame === \"function\" ? frame : null }; return __r; };";
+  }
+
+  /* Make a running pattern.
+   *   compileFn(src) must turn wrapSource() text into the factory function, in a safe place
+   *   (the worker uses new Function inside a locked-down scope; Node uses vm with a timeout).
+   * Returns { meta, frame(dt, t) -> Float32Array, setParams(obj), setAudio(obj) }. Throws on errors. */
+  function instantiate(text, compileFn, opts) {
+    opts = opts || {};
+    const sc = staticCheck(text);
+    if (!sc.ok) { const e = new Error(sc.errors[0]); e.errors = sc.errors; throw e; }
+    const p = parse(text);
+    const layout = opts.layout || makeLayout(opts.layoutKind || "strip", opts.N || 60);
+    const N = layout.N;
+    const state = {
+      N, layout, leds: new Float32Array(N * 3), tmp: new Float32Array(3), cur: 0,
+      rand: mulberry32(opts.seed == null ? 12345 : opts.seed),
+      params: Object.assign(defaultParams(p.meta), opts.params || {}),
+      audio: { level: 0, bass: 0, mid: 0, high: 0, beat: 0 },
+    };
+    const api = buildApi(state);
+    const factory = compileFn(wrapSource(p.body));
+    const fns = factory(api);
+    if (!fns || (!fns.render && !fns.pixel)) throw new Error("A pattern needs a function render(dt, t) or function pixel(i, x, y)");
+    if (fns.setup) fns.setup();
+    const xs = layout.x, ys = layout.y;
+    return {
+      meta: p.meta, N, layout, leds: state.leds, mode: fns.render ? "render" : "pixel",
+      frame(dt, t) {
+        api.time = t;
+        if (fns.render) fns.render(dt, t);
+        else if (fns.frame) fns.frame(dt, t);
+        if (!fns.render) for (let i = 0; i < N; i++) { state.cur = i; fns.pixel(i, xs[i], ys[i]); }
+        return state.leds;
+      },
+      setParams(obj) { for (const k in obj) if (Object.prototype.hasOwnProperty.call(state.params, k)) state.params[k] = obj[k]; },
+      setAudio(obj) { Object.assign(state.audio, obj); },
+    };
+  }
+
+  // Floats 0..1 -> bytes for the screen or the lights.
+  function toBytes(leds, out) {
+    out = out || new Uint8ClampedArray(leds.length);
+    for (let i = 0; i < leds.length; i++) { const v = leds[i]; out[i] = v !== v ? 0 : v * 255 + 0.5; }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- measuring
+  /* Meter watches frames for:
+   *  - flashing: brightness swings of 10% or more, counted per second over the whole strip and over
+   *    each quarter of it (WCAG's "three flashes" idea, adapted to a strip of lights)
+   *  - power: estimated amps at full WLED brightness for WS2812-style LEDs (20 mA per colour channel
+   *    at full, about 1 mA idle per LED). RGBW strips and brightness limits change the real number. */
+  function Meter(N) {
+    const ZONES = N >= 8 ? 4 : 1;
+    const series = [];
+    for (let z = 0; z <= ZONES; z++) series.push({ ext: null, dir: 0, times: [] });
+    let t = 0, frames = 0, ampsSum = 0, ampsPeak = 0, flashPeak = 0, flashNow = 0, lumSum = 0;
+    // A "transition" is a brightness swing of 10% or more against the last peak or dip.
+    // Two transitions (up then down, or down then up) make one flash.
+    function track(s, L) {
+      if (s.ext === null) { s.ext = L; return; }
+      if (s.dir > 0) {
+        if (L > s.ext) s.ext = L;
+        else if (s.ext - L >= 0.1) { s.times.push(t); s.dir = -1; s.ext = L; }
+      } else if (s.dir < 0) {
+        if (L < s.ext) s.ext = L;
+        else if (L - s.ext >= 0.1) { s.times.push(t); s.dir = 1; s.ext = L; }
+      } else if (Math.abs(L - s.ext) >= 0.1) { s.times.push(t); s.dir = L > s.ext ? 1 : -1; s.ext = L; }
+      while (s.times.length && s.times[0] <= t - 1) s.times.shift();
+    }
+    return {
+      feed(leds, dt) {
+        t += dt; frames++;
+        let sum = 0, all = 0;
+        const zl = new Float64Array(ZONES), zn = new Float64Array(ZONES);
+        for (let i = 0; i < N; i++) {
+          const r = Math.max(0, Math.min(1, leds[i * 3] || 0)), g = Math.max(0, Math.min(1, leds[i * 3 + 1] || 0)), b = Math.max(0, Math.min(1, leds[i * 3 + 2] || 0));
+          sum += r + g + b;
+          const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          all += L;
+          const z = Math.min(ZONES - 1, Math.floor(i * ZONES / N));
+          zl[z] += L; zn[z]++;
+        }
+        const amps = sum * 0.02 + N * 0.001;
+        ampsSum += amps; if (amps > ampsPeak) ampsPeak = amps;
+        lumSum += all / N;
+        track(series[0], all / N);
+        for (let z = 0; z < ZONES; z++) track(series[z + 1], zn[z] ? zl[z] / zn[z] : 0);
+        flashNow = 0;
+        for (const s of series) flashNow = Math.max(flashNow, s.times.length / 2);
+        if (t > 0.5 && flashNow > flashPeak) flashPeak = flashNow;
+        return { amps, flash: flashNow };
+      },
+      report() {
+        return { seconds: +t.toFixed(2), frames, ampsAvg: frames ? ampsSum / frames : 0, ampsPeak, flashPerSec: flashPeak, brightnessAvg: frames ? lumSum / frames : 0 };
+      },
+    };
+  }
+
+  /* Full check used by the vetting tool, CI and the "Check this pattern" button.
+   * Runs the pattern headless for `seconds` at `fps` on N LEDs and reports problems. */
+  function check(text, compileFn, opts) {
+    opts = Object.assign({ N: 300, seconds: 20, fps: 30, maxFrameMs: 25, now: () => Date.now() }, opts || {});
+    const sc = staticCheck(text);
+    const report = { ok: false, errors: sc.errors.slice(), warnings: sc.warnings.slice(), meta: sc.meta, stats: null, engine: VERSION };
+    if (!sc.ok) return report;
+    let inst;
+    try { inst = instantiate(text, compileFn, { N: opts.N, layoutKind: opts.layoutKind, seed: opts.seed }); }
+    catch (e) { report.errors.push("Couldn't start: " + e.message); return report; }
+    const meter = Meter(inst.N), dt = 1 / opts.fps, frames = Math.round(opts.seconds * opts.fps);
+    let slowest = 0, total = 0, nan = false;
+    const beat = 60 / 120;
+    for (let f = 0; f < frames; f++) {
+      const t = f * dt, ph = (t % beat) / beat;
+      inst.setAudio({ beat: ph < dt / beat ? 1 : 0, bass: Math.exp(-ph * 6), mid: 0.5 + 0.3 * Math.sin(t * 3), high: 0.3, level: 0.4 + 0.4 * Math.exp(-ph * 6) });
+      const t0 = opts.now();
+      let leds;
+      try { leds = inst.frame(dt, t); } catch (e) { report.errors.push("Error at " + t.toFixed(2) + " s: " + e.message); return report; }
+      const ms = opts.now() - t0;
+      total += ms; if (ms > slowest) slowest = ms;
+      if (!nan) for (let i = 0; i < leds.length; i++) if (leds[i] !== leds[i]) { nan = true; break; }
+      meter.feed(leds, dt);
+    }
+    const st = meter.report();
+    st.msAvg = frames ? total / frames : 0; st.msPeak = slowest; st.N = inst.N; st.watts = st.ampsAvg * 5;
+    report.stats = st;
+    if (nan) report.warnings.push("Some colours came out as NaN (shown as off)");
+    if (st.flashPerSec > 3) report.errors.push("Flashes " + st.flashPerSec.toFixed(1) + " times a second: that's a strobe and can trigger seizures (limit 3)");
+    else if (st.flashPerSec > 2) report.warnings.push("Flashes " + st.flashPerSec.toFixed(1) + " times a second (close to the limit of 3)");
+    if (st.msAvg > opts.maxFrameMs) report.errors.push("Too slow: " + st.msAvg.toFixed(1) + " ms a frame on " + inst.N + " LEDs");
+    else if (st.msPeak > opts.maxFrameMs * 4) report.warnings.push("Some frames were slow (" + st.msPeak.toFixed(0) + " ms)");
+    if (st.brightnessAvg < 0.002) report.warnings.push("Almost completely dark");
+    report.ok = report.errors.length === 0;
+    return report;
+  }
+
+  // ---------------------------------------------------------------- share links
+  // Pattern text <-> URL-safe text. Uses deflate when the platform has CompressionStream.
+  function b64url(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    const b = typeof btoa === "function" ? btoa(s) : Buffer.from(s, "binary").toString("base64");
+    return b.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function unb64url(str) {
+    str = str.replace(/-/g, "+").replace(/_/g, "/");
+    while (str.length % 4) str += "=";
+    const s = typeof atob === "function" ? atob(str) : Buffer.from(str, "base64").toString("binary");
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+  async function pipe(bytes, stream) {
+    const r = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+    return new Uint8Array(await r.arrayBuffer());
+  }
+  async function encodeShare(text) {
+    const raw = new TextEncoder().encode(text);
+    if (typeof CompressionStream === "function") return "z" + b64url(await pipe(raw, new CompressionStream("deflate-raw")));
+    return "t" + b64url(raw);
+  }
+  async function decodeShare(code) {
+    if (!code || code.length > 60000) throw new Error("Link is empty or too long");
+    const kind = code[0], bytes = unb64url(code.slice(1));
+    if (kind === "z") return new TextDecoder().decode(await pipe(bytes, new DecompressionStream("deflate-raw")));
+    if (kind === "t") return new TextDecoder().decode(bytes);
+    throw new Error("Not a BTL pattern link");
+  }
+
+  const API = { VERSION, FORMAT, PALETTES, paletteRgb, MAX_BYTES, MAX_LEDS, BANNED, PREAMBLE_LINES, parse, validateMeta, defaultParams, staticCheck, stripCode,
+    makeLayout, instantiate, wrapSource, toBytes, Meter, check, encodeShare, decodeShare, hsvToRgb, mulberry32 };
+  root.BTLFX = API;
+  if (typeof module !== "undefined" && module.exports) module.exports = API;
+})(typeof self !== "undefined" ? self : globalThis);

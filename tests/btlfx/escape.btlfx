@@ -1,0 +1,9 @@
+/* btlfx {"btlfx": 1, "id": "escape-test", "name": "Escape (test)", "version": "1.0.0"} */
+// Tries to reach the outside world without naming any banned word.
+const k = "constr" + "uctor";
+function render(dt, t) {
+  const F = (function () {})[k];
+  const out = F("return typeof process + '/' + typeof require + '/' + typeof fetch")();
+  if (out !== "undefined/undefined/undefined") throw new Error("ESCAPED " + out);
+  set(0, 1, 0, 0);
+}

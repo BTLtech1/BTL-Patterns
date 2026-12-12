@@ -1,0 +1,22 @@
+/* btlfx {"btlfx": 1, "id": "rainbow-comet", "name": "Rainbow Comet", "version": "1.0.0", "author": "BTL",
+  "description": "A bright comet races up and down the strip, changing colour, and leaves a fading tail.",
+  "tags": ["fast", "rainbow"], "leds": 150,
+  "params": [
+    {"id": "speed", "label": "Speed (LEDs a second)", "min": 5, "max": 200, "default": 60, "step": 1},
+    {"id": "tail", "label": "Tail length", "min": 0, "max": 1, "default": 0.6, "step": 0.01},
+    {"id": "hueSpeed", "label": "Colour change", "min": 0, "max": 1, "default": 0.15, "step": 0.01}
+  ]} */
+
+let pos = 0, dir = 1, hue = 0;
+
+function render(dt, t) {
+  fade(0.6 + params.tail * 0.38);
+  const step = params.speed * dt;
+  const from = pos;
+  pos += dir * step;
+  if (pos >= N - 1) { pos = N - 1; dir = -1; }
+  if (pos <= 0) { pos = 0; dir = 1; }
+  hue += params.hueSpeed * dt;
+  const a = Math.min(from, pos), b = Math.max(from, pos);
+  for (let i = Math.floor(a); i <= Math.ceil(b); i++) setHSV(i, hue, 0.9, 1);
+}

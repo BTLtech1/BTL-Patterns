@@ -1,0 +1,2 @@
+/* btlfx {"btlfx": 1, "id": "fetch-test", "name": "Fetch (test)", "version": "1.0.0"} */
+function render(dt, t) { fetch("https://example.com/?" + N); }
