@@ -1,0 +1,20 @@
+/* btlfx {"btlfx": 1, "id": "amber-ember", "name": "Amber Ember", "version": "1.0.0", "author": "BTL",
+  "description": "A deep amber glow that slowly breathes and flickers like coals. Made to look like a single warm colour, not a rainbow mix.",
+  "tags": ["warm", "calm", "amber"], "leds": 150,
+  "params": [
+    {"id": "speed", "label": "Flicker speed", "min": 0.05, "max": 2, "default": 0.4, "step": 0.05},
+    {"id": "warmth", "label": "Warmth (red to gold)", "min": 0, "max": 1, "default": 0.45, "step": 0.01},
+    {"id": "depth", "label": "Flicker depth", "min": 0, "max": 1, "default": 0.45, "step": 0.01},
+    {"id": "spread", "label": "Ember size", "min": 0.02, "max": 0.4, "default": 0.12, "step": 0.01}
+  ]} */
+
+let tt = 0;
+function frame(dt, t) { tt += dt * params.speed; }
+
+function pixel(i, x, y) {
+  const slow = noise(i * params.spread + tt);
+  const quick = noise(i * params.spread * 3.1 + tt * 2.7 + 40);
+  const v = 1 - params.depth * (1 - (slow * 0.7 + quick * 0.3));
+  const hue = 0.015 + params.warmth * 0.085 + (slow - 0.5) * 0.015;
+  hsv(hue, 1, 0.15 + 0.85 * v * v);
+}

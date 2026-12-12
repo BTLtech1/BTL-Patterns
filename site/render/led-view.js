@@ -1,0 +1,149 @@
+/* BTL Patterns: draws a strip of LEDs on a canvas so it looks like real lights.
+ * Layout comes from BTLFX.makeLayout (strip, ring, shelves, matrix). Diffuser:
+ *   bare     - you see each LED, with a soft glow around it
+ *   frosted  - LEDs behind a milky cover: bigger, softer spots
+ *   channel  - aluminium channel with a diffuser: one continuous glowing line */
+(function (root) {
+  "use strict";
+  // LED PWM values look much brighter to the eye than the same numbers on a screen. A gentle curve
+  // lifts dim LEDs, applied to brightness only (all three channels by the same factor) so the
+  // colour itself stays what the pattern asked for: a deep amber stays amber, not yellow.
+  const LUT = new Float32Array(256);
+  for (let i = 1; i < 256; i++) LUT[i] = Math.pow(i / 255, 1 / 1.8) * 255 / i;
+  const css = (R, G, B) => { const m = R > G ? (R > B ? R : B) : (G > B ? G : B), k = LUT[m];
+    return "rgb(" + (R * k | 0) + "," + (G * k | 0) + "," + (B * k | 0) + ")"; };
+
+  class LedView {
+    constructor(canvas, opts) {
+      opts = opts || {};
+      this.c = canvas; this.ctx = canvas.getContext("2d");
+      this.g = document.createElement("canvas"); this.gctx = this.g.getContext("2d");
+      this.diffuser = opts.diffuser || "bare";
+      this.pad = opts.pad == null ? 0.06 : opts.pad;
+      this.layout = null; this.bytes = null;
+      this.dpr = 1; this.w = 0; this.h = 0;
+    }
+    setLayout(layout) { this.layout = layout; this.measure(); }
+    setDiffuser(d) { this.diffuser = d; this.measure(); if (this.bytes) this.draw(this.bytes); }
+    measure() {
+      const r = this.c.getBoundingClientRect();
+      const dpr = Math.min(2, root.devicePixelRatio || 1);
+      const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+      if (w !== this.w || h !== this.h || dpr !== this.dpr) {
+        this.w = this.c.width = w; this.h = this.c.height = h; this.dpr = dpr;
+      }
+      const L = this.layout;
+      if (!L) return;
+      // fit the layout's aspect inside the canvas with a margin
+      const pad = Math.round(Math.min(w, h) * this.pad) + 6 * dpr;
+      let bw = w - pad * 2, bh = h - pad * 2;
+      if (bw / bh > L.aspect) bw = bh * L.aspect; else bh = bw / L.aspect;
+      if (L.kind === "strip") { bw = w - pad * 2; bh = 0; }
+      this.box = { x: (w - bw) / 2, y: (h - bh) / 2, w: bw, h: bh };
+      const N = L.N;
+      let pitch;
+      if (L.kind === "strip") pitch = bw / Math.max(1, N - 1);
+      else if (L.kind === "ring") pitch = Math.PI * bw / N;
+      else pitch = Math.min(bw / Math.max(1, L.cols - 1), L.rows > 1 ? bh / (L.rows - 1) : bw);
+      this.pitch = pitch;
+      this.px = new Float32Array(N); this.py = new Float32Array(N);
+      for (let i = 0; i < N; i++) { this.px[i] = this.box.x + L.x[i] * bw; this.py[i] = this.box.y + L.y[i] * bh; }
+      // glow buffer: a small copy of the scene that gets stretched back up = cheap blur on every browser.
+      // Its scale follows the LED spacing so each LED is about one soft pixel there (no blocky glow).
+      const k = this.diffuser === "channel" ? 0.9 : this.diffuser === "frosted" ? 1.4 : 1;
+      const gs = Math.max(4, Math.min(28, Math.round(pitch * k / 1.3)));
+      this.gs = gs;
+      this.g.width = Math.max(2, Math.ceil(w / gs)); this.g.height = Math.max(2, Math.ceil(h / gs));
+      // bloom buffer: the glow buffer squeezed 3x more
+      this.b = this.b || document.createElement("canvas");
+      this.b.width = Math.max(2, Math.ceil(this.g.width / 3)); this.b.height = Math.max(2, Math.ceil(this.g.height / 3));
+    }
+    draw(bytes) {
+      this.bytes = bytes;
+      const L = this.layout;
+      if (!L || !bytes) return;
+      const r = this.c.getBoundingClientRect();
+      if (Math.round(r.width * this.dpr) !== this.w || Math.round(r.height * this.dpr) !== this.h) this.measure();
+      const ctx = this.ctx, w = this.w, h = this.h, N = Math.min(L.N, bytes.length / 3 | 0);
+      const d = this.diffuser, pitch = this.pitch, dpr = this.dpr;
+      const gs = this.gs;
+      // background
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#0b0c0e"; ctx.fillRect(0, 0, w, h);
+      // the strip itself (PCB / channel), drawn faintly
+      const rad = Math.max(1.6 * dpr, Math.min(pitch * (d === "bare" ? 0.38 : 0.48), 8 * dpr));
+      ctx.strokeStyle = d === "channel" ? "#2a2d31" : "#17191c";
+      ctx.lineWidth = Math.max(2 * dpr, rad * (d === "channel" ? 3.2 : 2.4));
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.beginPath();
+      if (L.kind === "ring") { ctx.arc(this.box.x + this.box.w / 2, this.box.y + this.box.h / 2, this.box.w / 2, 0, Math.PI * 2); }
+      else if (L.kind === "matrix") { /* no strip line for a matrix */ }
+      else for (let i = 0; i < N; i++) {
+        const nx = this.px[i], ny = this.py[i];
+        if (i === 0 || (L.kind === "shelves" && Math.abs(ny - this.py[i - 1]) > 1)) ctx.moveTo(nx, ny); else ctx.lineTo(nx, ny);
+      }
+      ctx.stroke();
+      // glow layer
+      const g = this.gctx, gw = this.g.width, gh = this.g.height;
+      g.globalCompositeOperation = "source-over";
+      g.clearRect(0, 0, gw, gh);
+      g.globalCompositeOperation = "lighter";
+      const gsz = Math.max(1, Math.min(3, (d === "channel" ? pitch * 1.1 : pitch) / gs));
+      for (let i = 0; i < N; i++) {
+        const R = bytes[i * 3], G = bytes[i * 3 + 1], B = bytes[i * 3 + 2];
+        if ((R | G | B) === 0) continue;
+        g.fillStyle = css(R, G, B);
+        g.fillRect(this.px[i] / gs - gsz / 2, this.py[i] / gs - gsz / 2, gsz, gsz);
+      }
+      ctx.globalCompositeOperation = "lighter";
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      const glowA = d === "channel" ? 1 : d === "frosted" ? 1 : 0.9;
+      ctx.globalAlpha = glowA;
+      ctx.drawImage(this.g, 0, 0, gw, gh, 0, 0, gw * gs, gh * gs);
+      // a second, wider pass for bloom (same alignment, just softer)
+      const bc = this.b.getContext("2d"), bw = this.b.width, bh = this.b.height;
+      bc.globalCompositeOperation = "copy"; bc.imageSmoothingEnabled = true;
+      bc.drawImage(this.g, 0, 0, gw, gh, 0, 0, bw, bh);
+      ctx.globalAlpha = glowA * 0.7;
+      ctx.drawImage(this.b, 0, 0, bw, bh, 0, 0, bw * (gw * gs / bw), bh * (gh * gs / bh));
+      // light spilling onto the wall behind a strip or shelf: the glow stretched tall and faint
+      if (L.kind === "strip") {
+        // squeeze the glow into a very small canvas first so the wash is soft in every direction
+        const w2 = this.w2 || (this.w2 = document.createElement("canvas")), x2 = w2.getContext("2d");
+        const ww = Math.max(2, Math.ceil(gw / 5)), wh = 3;
+        if (w2.width !== ww || w2.height !== wh) { w2.width = ww; w2.height = wh; }
+        x2.globalCompositeOperation = "copy"; x2.imageSmoothingEnabled = true;
+        x2.drawImage(this.g, 0, 0, gw, gh, 0, 0, ww, wh);
+        const hh = Math.min(h * 1.6, pitch * 60 + 40 * dpr), cy = this.box.y;
+        ctx.globalAlpha = glowA * 0.45;
+        ctx.drawImage(w2, 0, 0, ww, wh, -w * 0.02, cy - hh / 2, w * 1.04, hh);
+      }
+      // the LEDs themselves
+      ctx.globalAlpha = d === "bare" ? 1 : d === "frosted" ? 0.55 : 0.35;
+      const r0 = d === "channel" ? rad * 1.1 : rad;
+      for (let i = 0; i < N; i++) {
+        const R = bytes[i * 3], G = bytes[i * 3 + 1], B = bytes[i * 3 + 2];
+        if ((R | G | B) === 0) continue;
+        ctx.fillStyle = css(R, G, B);
+        ctx.beginPath();
+        if (d === "channel" && L.kind !== "matrix") ctx.rect(this.px[i] - pitch * 0.55, this.py[i] - r0, pitch * 1.1, r0 * 2);
+        else ctx.arc(this.px[i], this.py[i], r0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // a white-hot centre on bright bare LEDs, like the real chip
+      if (d === "bare" && rad > 2 * dpr) {
+        ctx.fillStyle = "#fff";
+        for (let i = 0; i < N; i++) {
+          const m = Math.max(bytes[i * 3], bytes[i * 3 + 1], bytes[i * 3 + 2]);
+          if (m < 170) continue;
+          ctx.globalAlpha = (m - 170) / 340;
+          ctx.beginPath(); ctx.arc(this.px[i], this.py[i], rad * 0.45, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+    }
+  }
+  root.LedView = LedView;
+})(window);

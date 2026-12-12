@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- Patterns run in a sandboxed worker built from a blob, which inherits this policy:
+     it may only connect back to this site (and read vote counts from GitHub's API). 'unsafe-eval' is what lets the worker build a pattern. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="BTL Patterns: light patterns for WLED LED strips. Preview them on a virtual strip, check they are safe, and share them with a link.">
+<title>BTL Patterns</title>
+<link rel="stylesheet" href="style.css">
+<!-- The website hosting this folder may replace theme.css (colours, font) and site.json (its own home link).
+     Nothing else in this folder should be edited by the host: see HOSTING.md in the BTL-Patterns repo. -->
+<link rel="stylesheet" href="theme.css">
+</head><body>
+<header class="top">
+  <div class="wrap topbar">
+    <a class="brand" href="#/">BTL Patterns</a>
+    <nav>
+      <a href="#/" data-nav="library">Library</a>
+      <a href="#/make" data-nav="make">Make or check</a>
+      <a href="#/about" data-nav="about">How it works</a>
+    </nav>
+  </div>
+</header>
+
+<main id="app" class="wrap" aria-live="polite">
+  <p class="muted">Loading…</p>
+</main>
+
+<footer class="wrap foot">
+  <span id="ver">BTL Patterns</span>
+  <button type="button" class="link" id="logBtn">Log</button>
+  <a href="https://github.com/BTLtech1/BTL-Patterns">Source</a>
+  <a id="homeLink" hidden></a>
+</footer>
+
+<div id="logBox" class="logbox" hidden>
+  <div class="logbar"><b>Troubleshooting log</b><span class="muted">Stays on this device. Copy it into a bug report.</span>
+    <button type="button" id="logCopy">Copy</button><button type="button" id="logClose">Close</button></div>
+  <pre id="logText"></pre>
+</div>
+
+<script src="log.js"></script>
+<script src="engine/btlfx-core.js"></script>
+<script src="engine/btlfx-host.js"></script>
+<script src="render/led-view.js"></script>
+<script src="app.js"></script>
+</body></html>

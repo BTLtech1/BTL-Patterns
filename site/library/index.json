@@ -1,0 +1,57 @@
+{
+  "library": 1,
+  "about": "Patterns listed here have been reviewed by BTL. Each file must also pass tools/btlfx-vet.mjs.",
+  "patterns": [
+    {
+      "file": "btl-hourglass.btlfx",
+      "reviewed": true,
+      "added": "2026-12-11",
+      "updated": "2026-12-11"
+    },
+    {
+      "file": "btl-hourglass-amber.btlfx",
+      "reviewed": true,
+      "added": "2026-12-11"
+    },
+    {
+      "file": "amber-ember.btlfx",
+      "reviewed": true,
+      "added": "2026-12-11"
+    },
+    {
+      "file": "candle.btlfx",
+      "reviewed": true,
+      "added": "2026-12-11"
+    },
+    {
+      "file": "ocean-waves.btlfx",
+      "reviewed": true,
+      "added": "2026-12-11"
+    },
+    {
+      "file": "fireflies.btlfx",
+      "reviewed": true,
+      "added": "2026-12-11"
+    },
+    {
+      "file": "beat-pulse.btlfx",
+      "reviewed": true,
+      "added": "2026-12-11"
+    },
+    {
+      "file": "rainbow-comet.btlfx",
+      "reviewed": true,
+      "added": "2026-12-11"
+    },
+    {
+      "file": "aurora.btlfx",
+      "reviewed": true,
+      "added": "2026-12-11"
+    },
+    {
+      "file": "breathe.btlfx",
+      "reviewed": true,
+      "added": "2026-12-11"
+    }
+  ]
+}

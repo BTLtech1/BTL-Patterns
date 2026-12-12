@@ -1,0 +1,19 @@
+/* BTL Patterns theme.
+   The website that hosts this folder may replace this file to match its own look.
+   Override only these variables; the page's layout lives in style.css and should stay as is.
+   Keep enough contrast: text on --bg and --panel must stay easy to read, and --acc is used for buttons
+   (with --accInk as the text on them).
+
+:root{
+  --bg:#0d0e10;      page background
+  --panel:#15171a;   cards and boxes
+  --panel2:#1c1f23;  inputs and code
+  --line:#2a2e34;    borders
+  --ink:#ece7df;     text
+  --mute:#9a958d;    secondary text
+  --acc:#ffb547;     buttons and links
+  --accInk:#1b1307;  text on buttons
+  --ok:#6fd08c; --bad:#ff6b5e; --warn:#ffcf5c;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+   Fonts: only fonts served from the same website work (the page's security rules block other sites). */

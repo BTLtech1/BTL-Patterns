@@ -1,0 +1,2 @@
+/* btlfx {"btlfx": 1, "id": "strobe-test", "name": "Strobe (test)", "version": "1.0.0"} */
+function pixel(i, x, y) { const on = Math.floor(now() * 12) % 2; rgb(on, on, on); }

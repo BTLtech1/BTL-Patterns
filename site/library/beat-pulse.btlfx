@@ -1,0 +1,33 @@
+/* btlfx {"btlfx": 1, "id": "beat-pulse", "name": "Beat Pulse", "version": "1.0.0", "author": "BTL",
+  "description": "Music makes it move: every beat sends a pulse out from the middle, the bass sets how far it goes, and the colour steps along with the song.",
+  "tags": ["music", "audio"], "audio": true, "leds": 150,
+  "params": [
+    {"id": "spread", "label": "Pulse speed", "min": 20, "max": 300, "default": 120, "step": 5},
+    {"id": "hueStep", "label": "Colour step per beat", "min": 0, "max": 0.5, "default": 0.08, "step": 0.01},
+    {"id": "glow", "label": "Background glow", "min": 0, "max": 0.4, "default": 0.12, "step": 0.01}
+  ]} */
+
+let pulses = [], hue = 0.6, lastBeat = 0;
+
+function render(dt, t) {
+  if (audio.beat > 0.5 && t - lastBeat > 0.2) {
+    lastBeat = t;
+    hue += params.hueStep;
+    pulses.push({ r: 0, life: 1, hue: hue, power: 0.4 + audio.bass * 0.6 });
+  }
+  const mid = (N - 1) / 2;
+  for (let i = 0; i < N; i++) {
+    const d = Math.abs(i - mid) / mid;
+    setHSV(i, hue + 0.5, 0.8, params.glow * (0.3 + audio.level * 0.7) * (1 - d * 0.6));
+  }
+  for (let k = pulses.length - 1; k >= 0; k--) {
+    const p = pulses[k];
+    p.r += params.spread * dt * p.power;
+    p.life -= dt * 0.8;
+    if (p.life <= 0 || p.r > mid + 4) { pulses.splice(k, 1); continue; }
+    for (const side of [-1, 1]) {
+      const c = mid + side * p.r;
+      for (let j = -3; j <= 3; j++) addHSV(Math.round(c) + j, p.hue, 0.9, p.life * (1 - Math.abs(j) / 4) * 0.8);
+    }
+  }
+}

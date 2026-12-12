@@ -1,0 +1,2 @@
+/* btlfx {"btlfx": 1, "id": "loop-test", "name": "Loop (test)", "version": "1.0.0"} */
+function render(dt, t) { let i = 0; for (;;) { i++; } }

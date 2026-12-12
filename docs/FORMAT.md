@@ -1,0 +1,118 @@
+# BTL Patterns
+
+Light patterns for LED strips that you can preview on a virtual strip, check for safety, and share as a file or a link.
+
+- **Live page:** https://btlstudios.org/patterns/ (also at https://btltech1.github.io/btl-macropad/patterns/)
+- **Version:** page 0.3.0, engine 0.2.0, pattern format 1 (shown at the bottom of the page)
+
+## What's in `site/`
+
+| Path | What it is |
+| --- | --- |
+| `index.html`, `style.css`, `app.js` | The library page: cards, pattern page, editor, share links |
+| `log.js` | Troubleshooting log (the **Log** button in the footer) |
+| `theme.css`, `site.json` | Colours and font, and the hosting website's home link. The only files a host replaces ([HOSTING.md](../HOSTING.md)) |
+| `engine/btlfx-core.js` | Reads pattern files, runs them, measures flashing and power. No page, network or storage code, so the same file runs in the browser and in Node |
+| `engine/btlfx-worker.js` | The sandbox one pattern runs in |
+| `engine/btlfx-host.js` | Page side of the sandbox: starts workers, stops frozen ones |
+| `render/led-view.js` | Draws LEDs on a canvas (strip, ring, shelves, matrix; bare, frosted or channel cover) |
+| `library/` | Reviewed patterns, listed in `library/index.json` |
+
+Related: `tools/btlfx-vet.mjs` (the checks, from the command line) and `tests/btlfx.test.mjs`.
+
+## The pattern file (`.btlfx`)
+
+A pattern is one text file of JavaScript. The first comment is a JSON header:
+
+```js
+/* btlfx {"btlfx": 1, "id": "my-wave", "name": "My wave", "version": "1.0.0", "author": "me",
+  "description": "One or two sentences.", "tags": ["calm"], "leds": 150, "audio": false,
+  "params": [
+    {"id": "speed", "label": "Speed", "min": 0, "max": 1, "default": 0.3, "step": 0.01},
+    {"id": "sparkle", "label": "Sparkle", "type": "toggle", "default": true}
+  ]} */
+
+function pixel(i, x, y) {
+  hsv(x - now() * params.speed, 1, 1);
+}
+```
+
+Header fields:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `btlfx` | yes | Always `1` for now |
+| `id` | yes | 2 to 48 lowercase letters, digits or dashes. The library file is named `<id>.btlfx` |
+| `name` | yes | Up to 48 characters |
+| `version` | yes | Like `1.0.0`. Bump it when you change the pattern |
+| `author`, `description`, `tags` | no | Shown on the card |
+| `leds` | no | The LED count it looks best on |
+| `audio` | no | `true` if it reacts to music (the page then offers a demo beat or the microphone) |
+| `params` | no | Up to 12 settings: sliders (`range`, with `min`, `max`, `default`, `step`, optional `unit`), checkboxes (`toggle`) or drop-down lists (`choice`, with `options` and the number of the `default` option, starting at 0). A choice's value is the option's number |
+
+### Two ways to write one
+
+1. **`function pixel(i, x, y)`** runs for every LED, every frame. Set its colour with `hsv(h, s, v)` or `rgb(r, g, b)`. Add `function frame(dt, t)` if you want to update something once per frame first.
+2. **`function render(dt, t)`** runs once per frame and paints whatever it likes with `set(i, r, g, b)`, `setHSV(i, h, s, v)`, `add`, `fade` and `clear`. Use this for things that move (particles, comets). The LEDs keep their colours between frames, so `fade(0.9)` makes trails.
+
+`function setup()` runs once at the start. Everything is 0 to 1: colours, `x` and `y`, slider values (unless the slider says otherwise).
+
+### What a pattern can use
+
+| Name | What it is |
+| --- | --- |
+| `N` | Number of LEDs |
+| `params` | Current slider values, by id |
+| `audio` | `{level, bass, mid, high, beat}`, all 0 to 1 (`beat` is 1 on the frame of a beat) |
+| `layout` | `{kind, x[], y[], rows, cols}` for the current shape |
+| `now()` | Seconds since the pattern started |
+| `rgb`, `hsv` | Colour the current LED (in `pixel`) |
+| `set`, `setHSV`, `add`, `addHSV`, `get(i, channel)` | Colour or read any LED (in `render`) |
+| `fade(k)`, `clear()` | Dim or blank everything |
+| `wave(v)`, `tri(v)` | Smooth and pointed waves, 0 to 1, repeating every 1 |
+| `noise(v)` | Smooth random hills, 0 to 1 |
+| `random()`, `randomInt(a, b)` | Repeatable random numbers (the same every time the page opens) |
+| `palette(p, t, v)` | Colour the current LED from palette `p` (a number or a name) at position `t` (0 to 1, wraps), brightness `v` |
+| `setPalette(i, p, t, v)`, `addPalette(i, p, t, v)` | The same for any LED |
+| `PALETTES` | The palette names, in order: Tertiary, Fire, Sunset, Icefire, Orange & Teal, Orangery, Aurora (all copied from WLED), Rainbow, Amber sand, Ocean |
+| `clamp`, `mix`, `smoothstep`, `PI2`, `Math` | The usual maths |
+
+## How it's kept safe
+
+Patterns are code, so the page treats every pattern as if a stranger wrote it:
+
+1. **Word check.** Before anything runs, the code (with comments and strings removed) is scanned for things a pattern never needs: network calls, storage, `eval`, `Function`, `constructor`, `globalThis` and so on. A hit refuses the file. This is only the first fence.
+2. **Sealed worker.** Each pattern runs in its own Web Worker. Before the pattern's code exists, the worker removes `fetch`, `XMLHttpRequest`, `WebSocket`, `importScripts`, storage, timers and more. The worker is built from a Blob so it inherits the page's Content-Security-Policy, which only allows connections back to this site. Even a pattern that finds its way to `Function` finds nothing useful.
+3. **No freezing.** A frame that takes over 500 ms gets the worker killed. A pattern that takes over 3 seconds to start is refused.
+4. **Strobe check.** A 20 second test run on 300 LEDs counts brightness swings of 10% or more, over the whole strip and over each quarter of it. More than 3 flashes a second fails (the WCAG "three flashes" idea, adapted to a strip). Shared patterns that fail don't play unless you choose to.
+5. **Power estimate.** The same run estimates amps at full brightness (20 mA per colour channel per LED, about 1 mA idle), so people can size their supply. WLED's brightness limiter keeps the real draw under the "Maximum PSU Current" setting.
+6. **Pattern text is never HTML.** Names, descriptions and code are always put on the page as text.
+
+The library is reviewed by a person as well, and CI runs `tools/btlfx-vet.mjs` on every library file.
+
+## Sharing
+
+- **Link:** "Copy share link" packs the whole pattern (compressed) into the part of the link after `#`. Browsers don't send that part to the server, so nothing is uploaded. Opening a link checks the pattern before it plays and marks it "not reviewed".
+- **File:** "Download file" saves the `.btlfx`. Drop it on "Make or check" to open it.
+- **Send to BTL:** "Send to BTL for the library" (on patterns that aren't in the library yet) opens a pre-filled GitHub issue with the pattern's link and its check results. Only patterns that pass can be sent.
+- **Into the library (for reviewers):** add the file to `site/library/`, list it in `site/library/index.json`, and run:
+
+```bash
+node tools/btlfx-vet.mjs                    # checks every library pattern
+node tools/btlfx-vet.mjs my-pattern.btlfx   # checks one file
+node --test tests/btlfx.test.mjs            # engine tests
+```
+
+## The library page
+
+- **What's new:** your browser remembers which version of each pattern you've seen. On your next visit, new patterns are marked **New**, changed ones **Updated**, and a "What's new" filter and banner list them (with "Download the new ones"). Opening a pattern or pressing "Mark all as seen" clears the marks. The first visit just remembers everything.
+- **Sort:** newest first (by the `added` or `updated` date in `library/index.json`), most votes, or name.
+- **Download all:** one .zip with every pattern file and a short README.
+- **Favourites (☆):** saved on your device only.
+- **Votes (▲):** 👍 reactions on one GitHub issue per pattern, titled `Vote: <pattern id>` with the label `pattern-vote`. The page reads the counts from GitHub's public API (one request, cached for 10 minutes); clicking the count opens the issue to vote. Patterns without an issue show no count.
+
+## Troubleshooting
+
+- The **Log** button at the bottom of the page shows what happened (patterns starting, errors with line numbers, checks, timings). **Copy** puts it on the clipboard for a bug report. It stays on your device.
+- The browser console shows the same lines, starting with `[BTL]`.
+- Opening `index.html` straight from disk won't work (browsers block workers from files). Serve the folder, for example `cd web && python3 -m http.server`, then open http://localhost:8000/patterns/.
