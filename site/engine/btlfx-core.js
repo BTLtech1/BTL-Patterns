@@ -14,7 +14,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "0.2.0";   // engine version (shown in the page footer and logs)
+  const VERSION = "0.3.0";   // engine version (shown in the page footer and logs)
   const FORMAT = 1;          // .btlfx format version this engine reads
   const MAX_BYTES = 32768;   // pattern files bigger than this are refused
   const MAX_LEDS = 2048;
@@ -31,6 +31,17 @@
   const BANNED_RE = new RegExp("(^|[^A-Za-z0-9_$])(" + BANNED.join("|") + ")(?![A-Za-z0-9_$])");
 
   // ---------------------------------------------------------------- parsing
+  // Change header fields and keep the code as is, e.g. the name and author typed when submitting.
+  // An empty or null value removes the field (a blank author means none shown).
+  function setMeta(text, patch) {
+    const m = /^\s*\/\*\s*btlfx\s*(\{[\s\S]*?\})\s*\*\//.exec(text);
+    if (!m) throw new Error("Missing the /* btlfx {...} */ header at the top");
+    const meta = JSON.parse(m[1]);
+    for (const k in patch) { if (patch[k] === null || patch[k] === undefined || patch[k] === "") delete meta[k]; else meta[k] = patch[k]; }
+    const json = JSON.stringify(meta, null, 2).replace(/\*\//g, "*\\/");   // "*/" inside a string would end the comment
+    return "/* btlfx " + json + " */" + text.slice(m.index + m[0].length);
+  }
+
   function parse(text) {
     const errors = [];
     if (typeof text !== "string") return { meta: null, code: "", errors: ["Not a text file"] };
@@ -43,6 +54,32 @@
     return { meta, code: text, body: text.slice(m.index + m[0].length), headerLines: m[0].split("\n").length - 1 + text.slice(0, m.index).split("\n").length - 1, errors };
   }
 
+  // Shown text (name, author, description, setting labels) must stay friendly: slurs, hate symbols and
+  // swearing are refused here, in the page, the checker and the Submit button alike. A person still
+  // reviews every library pattern; this only catches the obvious. Word lists are ROT13 so this file
+  // doesn't spell them out. WHOLE: matched as whole words. ANY: matched anywhere, spaces and symbols removed.
+  const rot13 = (t) => t.replace(/[a-z]/g, c => String.fromCharCode((c.charCodeAt(0) - 84) % 26 + 97));
+  const WHOLE = new Set("avttn,avttnf,avttre,avttref,puvax,puvaxf,tbbx,tbbxf,fcvp,fcvpf,xvxr,xvxrf,jrgonpx,jrgonpxf,pbba,pbbaf,enturnq,enturnqf,gbjryurnq,ornare,ornaref,cnxv,cnxvf,wnc,wncf,tlc,tlccrq,genaal,genaavrf,snt,sntf,snttbg,snttbgf,qlxr,qlxrf,ergneq,ergneqf,ergneqrq,anmv,anmvf,uvgyre,xxx,urvy,shpx,shpxf,shpxre,shpxvat,fuvg,fuvgf,phag,phagf,pbpx,pbpxf,qvpx,qvpxf,chffl,juber,juberf,fyhg,fyhgf,ovgpu,ovgpurf,cbea,encr,encvfg,fvrt,wvunq,vfvf,arteb,artebrf,pbbyvr,unysoerrq,furznyr,gjng,jnax,jnaxre".split(",").map(rot13));
+  const ANY = "avttre,avttn,snttbg,xvxr,jrgonpx,gbjryurnq,enturnq,shpx,juvgrcbjre,urvyuvgyre,fvrturvy,xvyynyy".split(",").map(rot13);
+  function plainText(t) {
+    return String(t).toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[0@4]/g, c => ({ "0": "o", "@": "a", "4": "a" })[c]).replace(/[1!|]/g, "i").replace(/3/g, "e").replace(/[5$]/g, "s").replace(/7/g, "t")
+      .replace(/(.)\1{2,}/g, "$1$1");
+  }
+  function badWords(t) {
+    if (typeof t !== "string" || !t) return false;
+    const p = plainText(t);
+    const words = p.split(/[^a-z]+/).filter(Boolean);
+    if (words.some(w => WHOLE.has(w) || WHOLE.has(w.replace(/(.)\1+/g, "$1")))) return true;
+    const squashed = p.replace(/[^a-z]/g, "");
+    return ANY.some(w => squashed.includes(w));
+  }
+
+  // A pattern name turned into its id and file name: "Slow Breath!" -> "slow-breath".
+  function slugify(name) {
+    return String(name || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "pattern";
+  }
+
   function validateMeta(meta) {
     const e = [];
     if (!meta || typeof meta !== "object") return ["Header must be a JSON object"];
@@ -50,6 +87,11 @@
     if (typeof meta.id !== "string" || !/^[a-z0-9][a-z0-9-]{1,47}$/.test(meta.id)) e.push("\"id\" must be 2-48 lowercase letters, digits or dashes");
     if (typeof meta.name !== "string" || !meta.name.trim() || meta.name.length > 48) e.push("\"name\" is required (48 characters max)");
     if (typeof meta.version !== "string" || !/^\d+\.\d+\.\d+$/.test(meta.version)) e.push("\"version\" must look like 1.0.0");
+    if (meta.author !== undefined && (typeof meta.author !== "string" || meta.author.length > 40)) e.push("\"author\" is optional, and 40 characters max");
+    if (meta.description !== undefined && (typeof meta.description !== "string" || meta.description.length > 400)) e.push("\"description\" is optional, and 400 characters max");
+    const shown = [["name", meta.name], ["author", meta.author], ["description", meta.description]];
+    if (Array.isArray(meta.params)) meta.params.forEach((p, k) => { if (p) { shown.push(["setting " + (k + 1), p.label]); if (Array.isArray(p.options)) p.options.forEach(o => shown.push(["setting " + (k + 1), o])); } });
+    for (const [where, t] of shown) if (badWords(t)) e.push("The " + where + " uses a word that isn't allowed. Please pick a different one.");
     if (meta.params !== undefined) {
       if (!Array.isArray(meta.params)) e.push("\"params\" must be a list");
       else {
@@ -305,46 +347,64 @@
   function Meter(N) {
     const ZONES = N >= 8 ? 4 : 1;
     const series = [];
-    for (let z = 0; z <= ZONES; z++) series.push({ ext: null, dir: 0, times: [] });
-    let t = 0, frames = 0, ampsSum = 0, ampsPeak = 0, flashPeak = 0, flashNow = 0, lumSum = 0;
-    // A "transition" is a brightness swing of 10% or more against the last peak or dip.
+    const reds = [];
+    for (let z = 0; z <= ZONES; z++) { series.push({ ext: null, dir: 0, times: [] }); reds.push({ ext: null, dir: 0, times: [] }); }
+    const lastL = new Float64Array(ZONES + 1).fill(-1);
+    let t = 0, frames = 0, ampsSum = 0, ampsPeak = 0, flashPeak = 0, flashNow = 0, redPeak = 0, cuts = 0, lumSum = 0;
+    // A "transition" is a swing of `step` or more against the last peak or dip.
     // Two transitions (up then down, or down then up) make one flash.
-    function track(s, L) {
+    function track(s, L, step) {
       if (s.ext === null) { s.ext = L; return; }
       if (s.dir > 0) {
         if (L > s.ext) s.ext = L;
-        else if (s.ext - L >= 0.1) { s.times.push(t); s.dir = -1; s.ext = L; }
+        else if (s.ext - L >= step) { s.times.push(t); s.dir = -1; s.ext = L; }
       } else if (s.dir < 0) {
         if (L < s.ext) s.ext = L;
-        else if (L - s.ext >= 0.1) { s.times.push(t); s.dir = 1; s.ext = L; }
-      } else if (Math.abs(L - s.ext) >= 0.1) { s.times.push(t); s.dir = L > s.ext ? 1 : -1; s.ext = L; }
+        else if (L - s.ext >= step) { s.times.push(t); s.dir = 1; s.ext = L; }
+      } else if (Math.abs(L - s.ext) >= step) { s.times.push(t); s.dir = L > s.ext ? 1 : -1; s.ext = L; }
       while (s.times.length && s.times[0] <= t - 1) s.times.shift();
     }
     return {
       feed(leds, dt) {
         t += dt; frames++;
-        let sum = 0, all = 0;
-        const zl = new Float64Array(ZONES), zn = new Float64Array(ZONES);
+        let sum = 0, all = 0, allRed = 0;
+        const zl = new Float64Array(ZONES), zn = new Float64Array(ZONES), zr = new Float64Array(ZONES);
         for (let i = 0; i < N; i++) {
           const r = Math.max(0, Math.min(1, leds[i * 3] || 0)), g = Math.max(0, Math.min(1, leds[i * 3 + 1] || 0)), b = Math.max(0, Math.min(1, leds[i * 3 + 2] || 0));
           sum += r + g + b;
           const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          all += L;
+          // Saturated red (red is at least 80% of the colour) flashes are riskier than other colours
+          // (WCAG's red flash rule), even when the brightness barely changes, so red is tracked on its own.
+          const red = r > 0 && r >= 0.8 * (r + g + b) ? r : 0;
+          all += L; allRed += red;
           const z = Math.min(ZONES - 1, Math.floor(i * ZONES / N));
-          zl[z] += L; zn[z]++;
+          zl[z] += L; zn[z]++; zr[z] += red;
         }
         const amps = sum * 0.02 + N * 0.001;
         ampsSum += amps; if (amps > ampsPeak) ampsPeak = amps;
         lumSum += all / N;
-        track(series[0], all / N);
-        for (let z = 0; z < ZONES; z++) track(series[z + 1], zn[z] ? zl[z] / zn[z] : 0);
+        // Hard cuts: a big area snapping between bright and dark in one frame. Not a strobe if it's
+        // slow, but harsh on the eyes; a fade is gentler. Counted once per frame.
+        let cut = false;
+        for (let z = 0; z <= ZONES; z++) {
+          const L = z === 0 ? all / N : (zn[z - 1] ? zl[z - 1] / zn[z - 1] : 0);
+          if (lastL[z] >= 0 && Math.abs(L - lastL[z]) >= 0.35 && Math.min(L, lastL[z]) <= 0.05) cut = true;
+          lastL[z] = L;
+          track(series[z], L, 0.1);
+          track(reds[z], z === 0 ? allRed / N : (zn[z - 1] ? zr[z - 1] / zn[z - 1] : 0), 0.2);
+        }
+        if (cut && frames > 1) cuts++;
         flashNow = 0;
+        let redNow = 0;
         for (const s of series) flashNow = Math.max(flashNow, s.times.length / 2);
+        for (const s of reds) redNow = Math.max(redNow, s.times.length / 2);
+        if (t > 0.5 && redNow > redPeak) redPeak = redNow;
+        flashNow = Math.max(flashNow, redNow);
         if (t > 0.5 && flashNow > flashPeak) flashPeak = flashNow;
         return { amps, flash: flashNow };
       },
       report() {
-        return { seconds: +t.toFixed(2), frames, ampsAvg: frames ? ampsSum / frames : 0, ampsPeak, flashPerSec: flashPeak, brightnessAvg: frames ? lumSum / frames : 0 };
+        return { seconds: +t.toFixed(2), frames, ampsAvg: frames ? ampsSum / frames : 0, ampsPeak, flashPerSec: flashPeak, redFlashPerSec: redPeak, hardCuts: cuts, brightnessAvg: frames ? lumSum / frames : 0 };
       },
     };
   }
@@ -354,7 +414,10 @@
   function check(text, compileFn, opts) {
     opts = Object.assign({ N: 300, seconds: 20, fps: 30, maxFrameMs: 25, now: () => Date.now() }, opts || {});
     const sc = staticCheck(text);
-    const report = { ok: false, errors: sc.errors.slice(), warnings: sc.warnings.slice(), meta: sc.meta, stats: null, engine: VERSION };
+    // errors: rules (broken, unsafe code, frozen, too slow): the pattern can't be used.
+    // cautions: safety guidelines (flashing, red flashing, hard cuts): allowed, but labelled, and the
+    // page never starts a flashing pattern without the viewer choosing to.
+    const report = { ok: false, errors: sc.errors.slice(), warnings: sc.warnings.slice(), cautions: [], flashing: false, meta: sc.meta, stats: null, engine: VERSION };
     if (!sc.ok) return report;
     let inst;
     try { inst = instantiate(text, compileFn, { N: opts.N, layoutKind: opts.layoutKind, seed: opts.seed }); }
@@ -377,11 +440,14 @@
     st.msAvg = frames ? total / frames : 0; st.msPeak = slowest; st.N = inst.N; st.watts = st.ampsAvg * 5;
     report.stats = st;
     if (nan) report.warnings.push("Some colours came out as NaN (shown as off)");
-    if (st.flashPerSec > 3) report.errors.push("Flashes " + st.flashPerSec.toFixed(1) + " times a second: that's a strobe and can trigger seizures (limit 3)");
-    else if (st.flashPerSec > 2) report.warnings.push("Flashes " + st.flashPerSec.toFixed(1) + " times a second (close to the limit of 3)");
+    report.flashing = st.flashPerSec > 3 || st.redFlashPerSec > 3;
+    if (st.redFlashPerSec > 3) report.cautions.push("Red flashes " + st.redFlashPerSec.toFixed(1) + " times a second. Deep red flashing is the riskiest kind for people with photosensitive epilepsy (guideline: 3 or fewer)");
+    else if (st.flashPerSec > 3) report.cautions.push("Flashes " + st.flashPerSec.toFixed(1) + " times a second. Flashing this fast can trigger seizures in people with photosensitive epilepsy (guideline: 3 or fewer)");
+    else if (st.flashPerSec > 2) report.cautions.push("Flashes " + st.flashPerSec.toFixed(1) + " times a second, close to the guideline of 3");
     if (st.msAvg > opts.maxFrameMs) report.errors.push("Too slow: " + st.msAvg.toFixed(1) + " ms a frame on " + inst.N + " LEDs");
     else if (st.msPeak > opts.maxFrameMs * 4) report.warnings.push("Some frames were slow (" + st.msPeak.toFixed(0) + " ms)");
     if (st.brightnessAvg < 0.002) report.warnings.push("Almost completely dark");
+    if (st.hardCuts > 0) report.cautions.push("Snaps between bright and dark " + st.hardCuts + (st.hardCuts === 1 ? " time" : " times") + " in " + opts.seconds + " seconds. A quick fade is easier on the eyes, especially for people who get migraines");
     report.ok = report.errors.length === 0;
     return report;
   }
@@ -419,7 +485,7 @@
     throw new Error("Not a BTL pattern link");
   }
 
-  const API = { VERSION, FORMAT, PALETTES, paletteRgb, MAX_BYTES, MAX_LEDS, BANNED, PREAMBLE_LINES, parse, validateMeta, defaultParams, staticCheck, stripCode,
+  const API = { VERSION, FORMAT, PALETTES, paletteRgb, MAX_BYTES, MAX_LEDS, BANNED, PREAMBLE_LINES, parse, setMeta, validateMeta, badWords, slugify, defaultParams, staticCheck, stripCode,
     makeLayout, instantiate, wrapSource, toBytes, Meter, check, encodeShare, decodeShare, hsvToRgb, mulberry32 };
   root.BTLFX = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;

@@ -9,7 +9,8 @@ BTL Patterns: a library of light patterns for WLED strips, a browser page that p
   - `engine/btlfx-worker.js`, `engine/btlfx-host.js`: the sandbox (a Web Worker per pattern, with a frame watchdog).
   - `render/led-view.js`: the virtual LED strip. `app.js`: the page. `library/`: the patterns and `index.json`.
   - `theme.css`, `site.json`: the only files a hosting website may replace.
-- `tools/btlfx-vet.mjs`: checks patterns in Node (worker threads + `vm`, with a time limit).
+- `tools/btlfx-vet.mjs`: checks patterns in Node (worker threads + `vm`, with a time limit). `--summary=file.md` writes the plain-English report used on pull requests.
+- `tools/build-index.mjs`: rebuilds `site/library/index.json` from the files (dates, version, flashing). CI runs it after merges to main and commits the result; contributors only add the `.btlfx` file.
 - `tests/`: `node --test tests/btlfx.test.mjs`.
 
 ## Before every commit
@@ -23,7 +24,7 @@ Bump `APP_VERSION` in `site/app.js` for page changes and `VERSION` in `site/engi
 
 ## Rules
 
-1. **Safety first.** Never loosen the flash limit (3 per second), the banned-word list or the sandbox without a clear reason written in the commit.
+1. **Rules vs guidelines.** Rules (the pattern can't be used): the sandbox, the banned-word code scan, freezing, broken files, the name word filter. Never loosen these without a clear reason in the commit. Guidelines (allowed, but labelled): flashing over 3 a second, deep red flashing, hard cuts. Flashing patterns must stay marked "⚠ Flashing" and must never start playing without the viewer pressing Play (cards don't animate them either).
 2. **Keep the page's CSP.** Patterns may only reach this site and `api.github.com`. Don't add CDNs, inline scripts or other sites.
 3. **CI must never run untrusted code with secrets.** The check workflow uses `pull_request` (read-only, no secrets). Never switch it to `pull_request_target`.
 4. **The format is public.** Patterns people already made must keep working. Add new helpers; don't change what existing ones do. Bump `FORMAT` only for a breaking change.

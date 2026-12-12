@@ -7,14 +7,16 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.3.0";
+  const APP_VERSION = "0.4.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
   document.getElementById("ver").textContent = "BTL Patterns " + APP_VERSION + " · engine " + BT.VERSION;
   // The hosting website's own home link, from site.json (optional; see HOSTING.md). Only plain https or
   // same-site links are used, so a bad site.json can't turn the link into a script.
+  let SITE = {};
   fetch("site.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(s => {
+    SITE = s || {};
     const a = document.getElementById("homeLink"), u = s && s.home && String(s.home.url || ""), n = s && s.home && String(s.home.name || "");
     if (!a || !u || !n || !(/^https:\/\//.test(u) || /^\.{0,2}\//.test(u))) return;
     a.href = u; a.textContent = n.slice(0, 40); a.hidden = false; log("info", "Home link: " + n);
@@ -148,7 +150,7 @@
         const text = await fetch("library/" + encodeURIComponent(e.file), { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
         const p = BT.parse(text);
         if (p.errors.length) { log("warn", "Library file has errors: " + e.file, p.errors); return null; }
-        return { file: e.file, reviewed: !!e.reviewed, added: e.added, updated: e.updated, text, meta: p.meta };
+        return { file: e.file, reviewed: !!e.reviewed, added: e.added, updated: e.updated, flashing: !!e.flashing, text, meta: p.meta };
       } catch (err) { log("error", "Couldn't load " + e.file + ": " + err.message); return null; }
     }));
     library = items.filter(Boolean);
@@ -183,8 +185,8 @@
     const out = [];
     if (!r.ok) out.push(h("span", { class: "badge bad", title: r.errors.join("\n") }, "Failed checks"));
     if (r.stats) {
-      if (r.stats.flashPerSec > 3) out.push(h("span", { class: "badge bad" }, "Flashes: strobe"));
-      else out.push(h("span", { class: "badge ok", title: "Fewer than 3 flashes a second (most " + r.stats.flashPerSec.toFixed(1) + ")" }, "Strobe-free"));
+      if (r.flashing) out.push(h("span", { class: "badge warn", title: (r.cautions || []).join("\n") }, "⚠ Flashing"));
+      else out.push(h("span", { class: "badge ok", title: "3 or fewer flashes a second (most " + r.stats.flashPerSec.toFixed(1) + ")" }, "Strobe-free"));
       out.push(h("span", { class: "badge", title: "Estimated average at full brightness for " + r.stats.N + " LEDs, WS2812-type 5 V strip. Peak " + fmtA(r.stats.ampsPeak) }, "≈ " + fmtA(r.stats.ampsAvg) + " @ " + r.stats.N + " LEDs"));
     }
     return out;
@@ -305,7 +307,7 @@
     put(app,
       h("div", { class: "intro" },
         h("div", {}, h("h1", {}, "Light patterns, tested before they touch your lights"),
-          h("p", { class: "muted" }, "Every pattern here plays live on a virtual strip. Each one is checked for strobing and its power draw is estimated, so you know what your power supply needs. Tap one to try its settings.")),
+          h("p", { class: "muted" }, "Every pattern here plays live on a virtual strip. Each one is checked for flashing (flashing ones are marked and wait for you to press Play) and its power draw is estimated, so you know what your power supply needs. Tap one to try its settings.")),
         h("div", { class: "actions cta", style: "justify-content:flex-end" },
           h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", items) }, "Download all (" + items.length + ")"),
           h("a", { class: "btn main", href: "#/make" }, "Make or check a pattern"))),
@@ -343,17 +345,24 @@
               h("div", { class: "name" }, h("span", {}, item.meta.name),
                 st ? h("span", { class: "badge new" }, st === "new" ? "New" : "Updated") : item.meta.audio ? h("span", { class: "badge", title: "Reacts to music" }, "♫") : null),
               h("div", { class: "desc" }, item.meta.description || ""),
-              h("div", { class: "muted", style: "font-size:13px" }, "by " + (item.meta.author || "unknown") + " · v" + item.meta.version + (dateOf(item) ? " · " + (item.updated ? "updated " : "added ") + fmtDate(dateOf(item)) : "")),
+              h("div", { class: "muted", style: "font-size:13px" }, (item.meta.author ? "by " + item.meta.author + " · " : "") + "v" + item.meta.version + (dateOf(item) ? " · " + (item.updated ? "updated " : "added ") + fmtDate(dateOf(item)) : "")),
               badges)),
           h("div", { class: "cardbar" }, favBtn,
             vote ? h("a", { class: "vote", href: vote.url, target: "_blank", rel: "noopener", title: "Vote on GitHub with a 👍 (free account)" }, "▲ " + vote.count) : null));
         let pl = null;
+        // Flashing patterns never animate by themselves: the card shows a note, and the pattern's own
+        // page asks before playing it.
+        const flashNote = () => { if (!card.querySelector(".flashnote")) { canvas.hidden = true; canvas.after(h("div", { class: "flashnote" }, "⚠ Contains flashing. Open it to play.")); } };
+        if (item.flashing) flashNote();
         card._card = {
           start() {
-            if (pl) return;
+            if (pl || item.flashing) { if (item.flashing) queueCheck(item, r => put(badges, item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r))); return; }
             pl = new Player(canvas, item.meta.id, 30);
             pl.load(item.text, { shape: prefs.shape, N: CARD_LEDS[prefs.shape], params: {}, seed: 7, warmup: 20 }).catch(e => { put(badges, h("span", { class: "badge bad" }, "Error: " + e.message)); });
-            queueCheck(item, r => put(badges, item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r)));
+            queueCheck(item, r => {
+              put(badges, item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r));
+              if (r.flashing) { item.flashing = true; if (pl) { pl.stop(); pl = null; } flashNote(); }
+            });
           },
           stop() { if (pl) { pl.stop(); pl = null; } },
         };
@@ -437,12 +446,14 @@
       log(r.ok ? "info" : "warn", "Full check " + meta.id + ": " + (r.ok ? "passed" : "failed"), { errors: r.errors, warnings: r.warnings, stats: r.stats });
       const st = r.stats;
       put(report, 
-        h("div", { class: "head" }, h("span", { class: "dot " + (r.ok ? (r.warnings.length ? "warn" : "ok") : "bad") }), r.ok ? "Passed the safety checks" : "Failed the safety checks"),
+        h("div", { class: "head" }, h("span", { class: "dot " + (r.ok ? (r.flashing ? "bad" : r.warnings.length || (r.cautions || []).length ? "warn" : "ok") : "bad") }),
+          !r.ok ? "Didn't pass the checks" : r.flashing ? "Contains flashing" : (r.cautions || []).length ? "Passed, with a safety note" : "Passed the safety checks"),
         st ? h("ul", {},
-          h("li", {}, st.flashPerSec > 3 ? "Strobes: " : "No strobing: ", "at most " + st.flashPerSec.toFixed(1) + " flashes a second (limit 3)"),
+          h("li", {}, r.flashing ? "Flashing: " : "No strobing: ", "at most " + st.flashPerSec.toFixed(1) + " flashes a second (guideline: 3 or fewer)"),
           h("li", {}, "Power at full brightness on 300 LEDs: about " + fmtA(st.ampsAvg) + " average, " + fmtA(st.ampsPeak) + " peak (" + Math.round(st.ampsAvg * 5) + " W average at 5 V)"),
           h("li", {}, "Speed: " + st.msAvg.toFixed(2) + " ms a frame (" + (st.msAvg < 2 ? "light" : st.msAvg < 8 ? "fine" : "heavy") + ")")) : null,
         r.errors.length ? h("ul", { class: "errors" }, r.errors.map(e => h("li", {}, e))) : null,
+        (r.cautions || []).length ? h("ul", { class: "cautions" }, r.cautions.map(w => h("li", {}, w))) : null,
         r.warnings.length ? h("ul", {}, r.warnings.map(w => h("li", { style: "color:var(--warn)" }, w))) : null,
         h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Estimates assume a 5 V WS2812-type strip at 60 mA per LED full white. WLED's brightness limiter keeps the real draw under what you set."));
       return r;
@@ -459,39 +470,87 @@
       } catch (e) { toast("Couldn't make a link: " + e.message); }
     } }, "Copy share link");
     const dlBtn = h("button", { class: "btn", type: "button", onclick: () => download(meta.id + ".btlfx", opts.text) }, "Download file");
-    // Send to BTL: opens a pre-filled GitHub issue holding the pattern's share link and its check
-    // results, so library submissions need no server. Only offered for patterns not in the library.
-    const submit = opts.origin !== "library" ? h("button", { class: "btn", type: "button", title: "Opens GitHub (free account needed) with the pattern filled in", onclick: async () => {
-      try {
+    // Send to BTL: a small form (name, optional author, permission), then either a pre-filled GitHub
+    // issue (needs a free account) or, when the hosting site has a Submit service (site.json
+    // "submit": {"url": "/..."}), straight to it. Only offered for patterns not in the library.
+    const sendBox = h("div", { class: "sendbox", hidden: true });
+    const submit = opts.origin !== "library" ? h("button", { class: "btn", type: "button", onclick: () => { sendBox.hidden = !sendBox.hidden; if (!sendBox.hidden) fillSend(); } }, "Send to BTL for the library") : null;
+    function fillSend() {
+      const nameIn = h("input", { type: "text", maxlength: 48, value: meta.name || "", required: true });
+      const authorIn = h("input", { type: "text", maxlength: 40, value: meta.author || "", placeholder: "Leave blank to stay anonymous" });
+      const okIn = h("input", { type: "checkbox" });
+      const msgBox = h("div", { class: "muted", style: "font-size:14px" });
+      const prepared = async () => {
+        const name = nameIn.value.trim(), author = authorIn.value.trim();
+        if (!name) throw new Error("Give it a name (BTL may tweak it).");
+        if (BT.badWords(name) || BT.badWords(author)) throw new Error("The name or author uses a word that isn't allowed. Please pick a different one.");
+        if (!okIn.checked) throw new Error("Tick the box to confirm you can share it.");
         const r = await fullCheck;
-        if (!r.ok) { toast("Fix what the safety check found first: patterns that fail can't go in the library."); return; }
-        const code = await BT.encodeShare(opts.text);
-        const link = location.href.split("#")[0] + "#/s/" + code;
-        const st = r.stats || {};
-        const body = "Pattern: " + meta.name + " (" + meta.id + " v" + meta.version + ")\nAuthor: " + (meta.author || "") + "\n\n" +
-          (meta.description || "") + "\n\nCheck on this page (engine " + BT.VERSION + "): passed. Flashes " + (st.flashPerSec || 0).toFixed(1) +
-          "/s, about " + fmtA(st.ampsAvg || 0) + " average on 300 LEDs.\n\nOpen and preview it: " + link + "\n\nI agree to share this pattern under CC BY 4.0.";
-        if (body.length > 7000) { toast("This pattern is too long to send this way. Download the file and attach it to a GitHub issue instead."); return; }
-        const url = "https://github.com/BTLtech1/BTL-Patterns/issues/new?labels=pattern&title=" + encodeURIComponent("Pattern submission: " + meta.name) + "&body=" + encodeURIComponent(body);
-        log("info", "Submission link opened", { id: meta.id, chars: url.length });
-        window.open(url, "_blank", "noopener");
-      } catch (e) { toast("Couldn't prepare the submission: " + e.message); }
-    } }, "Send to BTL for the library") : null;
+        if (!r.ok) throw new Error("Fix what the check found first (see Safety).");
+        const text = BT.setMeta(opts.text, { name, author: author || null, id: BT.slugify(name) });
+        const p = BT.parse(text);
+        if (p.errors.length) throw new Error(p.errors.join(" "));
+        return { text, meta: p.meta, r };
+      };
+      const viaGitHub = h("button", { class: "btn", type: "button", title: "Opens GitHub with everything filled in (free account needed)", onclick: async () => {
+        try {
+          const { text, meta: m, r } = await prepared();
+          const code = await BT.encodeShare(text);
+          const link = location.href.split("#")[0] + "#/s/" + code;
+          const st = r.stats || {};
+          const body = "Pattern: " + m.name + " (" + m.id + " v" + m.version + ")\nAuthor: " + (m.author || "(none)") + "\n\n" +
+            (m.description || "") + "\n\nCheck on this page (engine " + BT.VERSION + "): passed" + (r.flashing ? ", contains flashing" : "") + ". Flashes " + (st.flashPerSec || 0).toFixed(1) +
+            "/s, about " + fmtA(st.ampsAvg || 0) + " average on 300 LEDs.\n\nOpen and preview it: " + link + "\n\nI made this pattern or have permission to share it, under the MIT licence.";
+          if (body.length > 7000) throw new Error("This pattern is too long to send this way. Download the file and attach it to a GitHub issue, or open a pull request.");
+          const url = "https://github.com/BTLtech1/BTL-Patterns/issues/new?labels=pattern&title=" + encodeURIComponent("Pattern submission: " + m.name) + "&body=" + encodeURIComponent(body);
+          log("info", "Submission link opened", { id: m.id, chars: url.length });
+          window.open(url, "_blank", "noopener");
+          put(msgBox, "GitHub opened in a new tab. Press Submit new issue there to send it.");
+        } catch (e) { put(msgBox, h("span", { style: "color:var(--bad)" }, e.message)); }
+      } }, "Send through GitHub");
+      const url = SITE.submit && typeof SITE.submit.url === "string" && /^\/[^/]/.test(SITE.submit.url) ? SITE.submit.url : null;   // same site only (the page's CSP allows nothing else)
+      const viaSite = url ? h("button", { class: "btn primary", type: "button", onclick: async (ev) => {
+        const btn = ev.target;
+        try {
+          const { text, meta: m } = await prepared();
+          btn.disabled = true; put(msgBox, "Sending…");
+          const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pattern: text }) });
+          const j = await res.json().catch(() => ({}));
+          if (!res.ok || !j.ok) throw new Error(j.error || "The server said no (" + res.status + ").");
+          log("info", "Submitted through the site", { id: m.id });
+          put(msgBox, h("b", {}, "Sent, thank you! "), "BTL will review it. ", j.editLink ? h("span", {}, "Keep this private link to send a new version later: ", h("a", { href: j.editLink }, j.editLink)) : null);
+        } catch (e) { btn.disabled = false; put(msgBox, h("span", { style: "color:var(--bad)" }, e.message)); }
+      } }, "Send") : null;
+      put(sendBox,
+        h("label", {}, "Name ", h("span", { class: "muted" }, "(BTL may tweak it)")), nameIn,
+        h("label", {}, "Your name or nickname ", h("span", { class: "muted" }, "(optional)")), authorIn,
+        h("label", { class: "chk" }, okIn, h("span", {}, "I made this, or have permission to share it, under the ", h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/blob/main/LICENSE", target: "_blank", rel: "noopener" }, "MIT licence"), ".")),
+        h("div", { class: "actions" }, viaSite, viaGitHub),
+        h("p", { class: "muted", style: "font-size:13px;margin:4px 0 0" }, url ? "Send needs no account. " : "", "Or add the file to the library yourself with a pull request on ",
+          h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/blob/main/CONTRIBUTING.md", target: "_blank", rel: "noopener" }, "GitHub"), "."),
+        msgBox);
+    }
     const remix = opts.origin !== "editor" ? h("button", { class: "btn", type: "button", onclick: () => { stopAll(); store.set("draft", opts.text); location.hash = "#/make"; } }, "Open in editor") : null;
 
     const side = h("div", { class: "side" },
       h("div", { class: "panel" },
         h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, meta.name),
-        h("div", { class: "muted", style: "font-size:14px" }, "by " + (meta.author || "unknown") + " · version " + meta.version + (meta.audio ? " · reacts to music" : "")),
+        h("div", { class: "muted", style: "font-size:14px" }, (meta.author ? "by " + meta.author + " · " : "") + "version " + meta.version + (meta.audio ? " · reacts to music" : "")),
         meta.description ? h("p", {}, meta.description) : null,
-        h("div", { class: "actions" }, shareBtn, dlBtn, remix, submit)),
+        h("div", { class: "actions" }, shareBtn, dlBtn, remix, submit), sendBox),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
       h("div", { class: "panel" }, h("h2", {}, "Safety"), report),
       h("div", { class: "panel" }, h("details", {}, h("summary", {}, "Show the code"), h("pre", { class: "code" }, opts.text))));
 
     const root = h("div", {}, errBox, h("div", { class: "detail" }, stage, side));
     const startPlaying = () => reload();
-    return { root, player, fullCheck, startPlaying };
+    // For patterns that flash: a notice with a Play button, instead of starting by itself.
+    const askFirst = (why) => {
+      const box = h("div", { class: "banner bad flashask" }, h("b", {}, "⚠ This pattern contains flashing. "), why || "It flashes faster than 3 times a second, which can trigger seizures in people with photosensitive epilepsy. ",
+        h("button", { class: "btn", type: "button", onclick: () => { box.remove(); startPlaying(); } }, "Play it"));
+      root.prepend(box);
+    };
+    return { root, player, fullCheck, startPlaying, askFirst };
   }
   function fmtNum(v, step) { const d = step >= 1 ? 0 : step >= 0.1 ? 1 : 2; return (+v).toFixed(d); }
 
@@ -505,7 +564,7 @@
     markSeen(item);   // opening a pattern clears its New / Updated mark
     const v = patternView({ text: item.text, meta: item.meta, reviewed: item.reviewed, origin: "library" });
     put(app, h("p", {}, h("a", { href: "#/" }, "← Library")), v.root);
-    v.startPlaying();
+    if (item.flashing) v.askFirst(); else v.startPlaying();
     document.title = item.meta.name + " · BTL Patterns";
   }
 
@@ -523,17 +582,15 @@
       return;
     }
     const v = patternView({ text, meta: p.meta, reviewed: false, origin: "link" });
-    const banner = h("div", { class: "banner" }, h("b", {}, "Shared by link, not reviewed by BTL. "), "It runs in a sealed-off sandbox that can't reach the internet or your devices, and it's being checked for strobing now.");
+    const banner = h("div", { class: "banner" }, h("b", {}, "Shared by link, not reviewed by BTL. "), "It runs in a sealed-off sandbox that can't reach the internet or your devices, and it's being checked for flashing now.");
     put(app, banner, v.root);
     const r = await v.fullCheck;
     if (r.ok) {
-      put(banner, h("b", {}, "Shared by link, not reviewed by BTL. "), "It passed the safety checks and runs in a sealed-off sandbox that can't reach the internet or your devices.");
-      v.startPlaying();
+      put(banner, h("b", {}, "Shared by link, not reviewed by BTL. "), "It runs in a sealed-off sandbox that can't reach the internet or your devices.");
+      if (r.flashing) v.askFirst(); else v.startPlaying();
     } else {
-      const flashing = (r.errors || []).some(e => /strobe/.test(e));
       banner.className = "banner bad";
-      put(banner, h("b", {}, "This pattern failed the safety checks, so it isn't playing. "), flashing ? "It flashes fast enough to be a seizure risk. " : "",
-        flashing ? h("button", { class: "btn", type: "button", onclick: () => { put(banner, h("b", {}, "Playing a pattern that failed its checks.")); v.startPlaying(); } }, "Play it anyway (flashing)") : null);
+      put(banner, h("b", {}, "This pattern didn't pass the checks, so it isn't playing. "), "See Safety below for why.");
     }
     document.title = p.meta.name + " (shared) · BTL Patterns";
   }
@@ -583,16 +640,16 @@
       current = v;
       const r = await v.fullCheck;
       put(out, v.root);
-      if (r.ok) v.startPlaying();
+      if (r.ok && r.flashing) v.askFirst();
+      else if (r.ok) v.startPlaying();
       else {
-        const flashing = (r.errors || []).some(e => /strobe/.test(e));
         v.root.prepend(h("div", { class: "banner bad" }, h("b", {}, "Didn't pass. "), "See the safety box for why. ",
-          h("button", { class: "btn", type: "button", onclick: (e) => { e.target.closest(".banner").remove(); v.startPlaying(); } }, flashing ? "Preview anyway (flashing)" : "Preview anyway")));
+          h("button", { class: "btn", type: "button", onclick: (e) => { e.target.closest(".banner").remove(); v.startPlaying(); } }, "Preview anyway")));
       }
     }
     put(app, 
       h("h1", {}, "Make or check a pattern"),
-      h("p", { class: "muted prose" }, "Paste a pattern someone sent you, drop in a file, or write your own. It runs in a sandbox with no internet access, gets a 20 second test for strobing, speed and power, and then plays. ",
+      h("p", { class: "muted prose" }, "Paste a pattern someone sent you, drop in a file, or write your own. It runs in a sandbox with no internet access, gets a 20 second test for flashing, speed and power, and then plays. ",
         h("a", { href: "#/about" }, "How patterns work")),
       h("div", { class: "cols", style: "margin:14px 0" }, drop,
         h("div", { class: "actions", style: "align-items:center" },
@@ -614,7 +671,7 @@
       h("ul", {},
         li(h("b", {}, "Sealed off. "), "A pattern runs in its own background worker with the internet, storage and the page removed, and this page only allows connections back to itself. A pattern gets numbers in and hands colours back. That's all it can do."),
         li(h("b", {}, "Can't freeze anything. "), "If a pattern takes more than half a second on a frame, it's stopped."),
-        li(h("b", {}, "Checked for strobing. "), "Each pattern gets a 20 second test run. More than 3 flashes a second over the whole strip or any quarter of it fails, because fast flashing can trigger seizures. Shared patterns that fail don't play unless you choose to."),
+        li(h("b", {}, "Checked for flashing. "), "Each pattern gets a 20 second test run. The guideline is 3 flashes a second or fewer, over the whole strip or any quarter of it, with a stricter eye on deep red, because fast flashing can trigger seizures. Patterns that flash more are allowed, but they're marked ⚠ Flashing and never start until you press Play. Sudden snaps between bright and dark get a note too, since fades are easier on the eyes."),
         li(h("b", {}, "Power estimate. "), "The test also estimates amps at full brightness, so you can size your power supply. Set WLED's Maximum PSU Current to match your supply."),
         li(h("b", {}, "Reviewed library. "), "Patterns in the library were read by BTL and passed the same checks in the build.")),
       h("h2", { style: "margin-top:24px" }, "Music patterns"),

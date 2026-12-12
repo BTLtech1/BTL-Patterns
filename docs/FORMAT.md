@@ -3,7 +3,7 @@
 Light patterns for LED strips that you can preview on a virtual strip, check for safety, and share as a file or a link.
 
 - **Live page:** https://btlstudios.org/patterns/ (also at https://btltech1.github.io/btl-macropad/patterns/)
-- **Version:** page 0.3.0, engine 0.2.0, pattern format 1 (shown at the bottom of the page)
+- **Version:** page 0.4.0, engine 0.3.0, pattern format 1 (shown at the bottom of the page)
 
 ## What's in `site/`
 
@@ -43,9 +43,10 @@ Header fields:
 | --- | --- | --- |
 | `btlfx` | yes | Always `1` for now |
 | `id` | yes | 2 to 48 lowercase letters, digits or dashes. The library file is named `<id>.btlfx` |
-| `name` | yes | Up to 48 characters |
+| `name` | yes | Up to 48 characters. Names, authors, descriptions and setting labels can't contain slurs or swearing (checked automatically, and by a person for the library) |
 | `version` | yes | Like `1.0.0`. Bump it when you change the pattern |
-| `author`, `description`, `tags` | no | Shown on the card |
+| `author` | no | Up to 40 characters. Leave it out to stay anonymous |
+| `description`, `tags` | no | Shown on the card (description up to 400 characters) |
 | `leds` | no | The LED count it looks best on |
 | `audio` | no | `true` if it reacts to music (the page then offers a demo beat or the microphone) |
 | `params` | no | Up to 12 settings: sliders (`range`, with `min`, `max`, `default`, `step`, optional `unit`), checkboxes (`toggle`) or drop-down lists (`choice`, with `options` and the number of the `default` option, starting at 0). A choice's value is the option's number |
@@ -84,7 +85,7 @@ Patterns are code, so the page treats every pattern as if a stranger wrote it:
 1. **Word check.** Before anything runs, the code (with comments and strings removed) is scanned for things a pattern never needs: network calls, storage, `eval`, `Function`, `constructor`, `globalThis` and so on. A hit refuses the file. This is only the first fence.
 2. **Sealed worker.** Each pattern runs in its own Web Worker. Before the pattern's code exists, the worker removes `fetch`, `XMLHttpRequest`, `WebSocket`, `importScripts`, storage, timers and more. The worker is built from a Blob so it inherits the page's Content-Security-Policy, which only allows connections back to this site. Even a pattern that finds its way to `Function` finds nothing useful.
 3. **No freezing.** A frame that takes over 500 ms gets the worker killed. A pattern that takes over 3 seconds to start is refused.
-4. **Strobe check.** A 20 second test run on 300 LEDs counts brightness swings of 10% or more, over the whole strip and over each quarter of it. More than 3 flashes a second fails (the WCAG "three flashes" idea, adapted to a strip). Shared patterns that fail don't play unless you choose to.
+4. **Flashing (a guideline, not a rule).** A 20 second test run on 300 LEDs counts brightness swings of 10% or more, over the whole strip and over each quarter of it, and separately counts deep red coming and going (red flashing is the riskiest kind). The guideline is 3 flashes a second or fewer (the WCAG "three flashes" idea, adapted to a strip). Patterns that flash more are allowed, but they're marked **⚠ Flashing**, their previews don't animate, and they never start until someone presses Play. Sudden snaps between bright and dark get a note too: a short fade is easier on the eyes.
 5. **Power estimate.** The same run estimates amps at full brightness (20 mA per colour channel per LED, about 1 mA idle), so people can size their supply. WLED's brightness limiter keeps the real draw under the "Maximum PSU Current" setting.
 6. **Pattern text is never HTML.** Names, descriptions and code are always put on the page as text.
 
@@ -94,8 +95,8 @@ The library is reviewed by a person as well, and CI runs `tools/btlfx-vet.mjs` o
 
 - **Link:** "Copy share link" packs the whole pattern (compressed) into the part of the link after `#`. Browsers don't send that part to the server, so nothing is uploaded. Opening a link checks the pattern before it plays and marks it "not reviewed".
 - **File:** "Download file" saves the `.btlfx`. Drop it on "Make or check" to open it.
-- **Send to BTL:** "Send to BTL for the library" (on patterns that aren't in the library yet) opens a pre-filled GitHub issue with the pattern's link and its check results. Only patterns that pass can be sent.
-- **Into the library (for reviewers):** add the file to `site/library/`, list it in `site/library/index.json`, and run:
+- **Send to BTL:** "Send to BTL for the library" (on patterns that aren't in the library yet) asks for a name (BTL may tweak it) and, optionally, your name or nickname, then sends it: straight from the website where that's set up (no account needed), or as a pre-filled GitHub issue. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+- **Into the library (pull request):** add only the file, `site/library/<id>.btlfx`. The library list (`site/library/index.json`) is rebuilt automatically when the change is merged (`tools/build-index.mjs`), with the date it was added and an "updated" date when its version changes. Check it first:
 
 ```bash
 node tools/btlfx-vet.mjs                    # checks every library pattern
