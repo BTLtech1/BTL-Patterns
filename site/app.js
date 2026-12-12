@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.11.0";
+  const APP_VERSION = "0.11.1";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -35,8 +35,8 @@
   /* "Try them in person": on the main list, after the first few patterns, the rest are blurred behind
    * a short note from BTL. It's for casual browsing only, so it's skipped for anyone who came in through
    * a link to a pattern, a share link, a playlist or a toy (for this visit), and for searches and
-   * filters. "Keep browsing" hides it on this browser for 30 days. */
-  const GATE_SHOW = 4, GATE_DAYS = 30;
+   * filters. "Keep browsing" hides it on this browser for good. */
+  const GATE_SHOW = 4;
   const cameByLink = (() => {
     try {
       if (/^#\/(p|s|l|t|update)\//.test(location.hash)) sessionStorage.setItem("btlfx.byLink", "1");
@@ -253,7 +253,7 @@
   function markSeen(item) { const m = store.get("seen", {}) || {}; m[item.meta.id] = item.meta.version; store.set("seen", m); }
   const statusOf = (m, i) => !(i.meta.id in m) ? "new" : m[i.meta.id] !== i.meta.version ? "updated" : null;
   const favs = () => new Set(store.get("favs", []));
-  const gateDue = () => !cameByLink && Date.now() - (+store.get("inPerson", 0) || 0) > GATE_DAYS * 864e5;
+  const gateDue = () => !cameByLink && !store.get("inPerson", 0);
   // The few shown before the pause: BTL's picks first, then ones that don't share a tag, so it's a mix.
   function variedFew(list, n) {
     const out = [], used = new Set(), calm = list.filter(i => !i.flashing);
@@ -555,7 +555,7 @@
         const canvas = h("canvas", { "aria-label": "Preview of " + item.meta.name, role: "img" });
         const pickBadge = () => item.pick ? h("span", { class: "badge pick", title: "Hand-picked by BTL" }, "BTL's pick") : null;
         const badges = h("div", { class: "badges" }, pickBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, badgesFor(null));
-        const favBtn = starButton(item, paintChips);
+        const favBtn = starButton(item, () => { paintChips(); if (gated) gated.refresh(); });
         const card = h("div", { class: "card" + (prefs.shape === "strip" ? "" : " tall") },
           h("a", { class: "cardlink", href: "#/p/" + item.meta.id }, canvas,
             h("div", { class: "body" },
@@ -594,24 +594,41 @@
       const cards = [];
       const inner = h("div", { class: "grid gated", "aria-hidden": "true", inert: "" });
       const title = h("h2", { id: "gateTitle" }, "Try them in person");
-      const playBtn = h("button", { class: "btn main", type: "button", onclick: () => openOnPad("patterns/l/" + (+secsSel.value) + "/" + few.map(i => i.meta.id).join(",")) }, "Play these " + few.length + " on my lights");
+      // What to play on real lights: your own ★ favourites if you have some, otherwise the crowd's
+      // favourites (most votes), otherwise everything. Flashing ones are left out.
+      const favSet = () => {
+        const calm = items.filter(i => !i.flashing), fv = favs();
+        const mine = calm.filter(i => fv.has(i.meta.id));
+        if (mine.length) return { list: mine, what: "my favourites" };
+        const crowd = calm.filter(i => ((votes.get(i.meta.id) || {}).count || 0) > 0).sort((a, b) => votes.get(b.meta.id).count - votes.get(a.meta.id).count).slice(0, 20);
+        if (crowd.length) return { list: crowd, what: "crowd favourites" };
+        return { list: calm, what: "all of them" };
+      };
+      const playBtn = h("button", { class: "btn main", type: "button", onclick: () => { const f = favSet(); openOnPad("patterns/l/" + (+secsSel.value) + "/" + f.list.map(i => i.meta.id).join(",")); } });
+      const dlBtn = h("button", { class: "btn", type: "button", onclick: () => { const f = favSet(); downloadZip("btl-patterns-" + f.what.replace(/ /g, "-") + "-" + localDay() + ".zip", f.list); } });
+      const paintBtns = () => {
+        const f = favSet();
+        playBtn.textContent = "Play " + f.what + " on my lights (" + f.list.length + ")";
+        dlBtn.textContent = "Download " + f.what + " (" + f.list.length + ")";
+      };
+      paintBtns();
       const panel = h("div", { class: "gatepanel", role: "region", "aria-labelledby": "gateTitle" },
         title,
         h("p", {}, "Please consider discovering lights in person instead of on a screen. It's far more enjoyable, in my opinion. — BTL"),
-        h("div", { class: "actions" }, playBtn, secsSel,
-          h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", few) }, "Download these " + few.length)),
+        h("div", { class: "actions" }, playBtn, secsSel, dlBtn),
+        h("p", { class: "muted", style: "font-size:13px;margin:0 0 10px" }, "Star the ones you like (☆) and they're what plays."),
         h("button", { class: "link", type: "button", onclick: release }, "Keep browsing"));
       const box = h("div", { class: "gatewrap" }, inner, panel);
       function release() {
         store.set("inPerson", Date.now());
-        log("info", "Keep browsing: pause hidden for " + GATE_DAYS + " days");
+        log("info", "Keep browsing: pause hidden on this browser");
         inner.removeAttribute("inert"); inner.removeAttribute("aria-hidden"); inner.classList.add("open");
         panel.remove();
         cards.forEach(c => cardObserver.observe(c));
         const first = cards[0] && cards[0].querySelector("a");
         if (first) first.focus({ preventScroll: true });
       }
-      return { box, add(card) { cards.push(card); inner.append(card); } };
+      return { box, refresh: paintBtns, add(card) { cards.push(card); inner.append(card); } };
     }
     render();
   }
