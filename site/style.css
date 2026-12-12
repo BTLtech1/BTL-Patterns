@@ -128,3 +128,9 @@ ul.cautions li{color:var(--warn)}
 .padpill{font-size:13px;color:var(--ok);border:1px solid rgba(111,208,140,.35);border-radius:999px;padding:4px 10px;display:inline-flex;gap:8px;align-items:center}
 .padpill[hidden]{display:none}
 .padpill .link{font-size:13px}
+/* the patterns shown right now, as a set: playlist on the lights, or download */
+.these{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:0 0 16px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.these:empty{display:none}
+.these .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.these .actions .btn{margin-left:0}
+.these label.chk{display:flex;gap:6px;align-items:center;font-size:14px;flex-basis:100%}

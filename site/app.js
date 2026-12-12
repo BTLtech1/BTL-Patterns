@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.5.0";
+  const APP_VERSION = "0.6.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -150,12 +150,31 @@
   const toParent = (m, transfer) => { try { window.parent.postMessage(Object.assign({ btlfx: 1 }, m), "*", transfer || []); } catch (e) {} };
   const Lights = {
     runner: null, timer: null, text: null, name: "", params: {}, t: 0, last: 0, busy: false, onChange: null,
-    async play(text, name, params) {
+    list: null, idx: 0, secs: 60, listTimer: null,
+    // A playlist: each pattern for `secs` seconds, then the next, round and round, until Stop.
+    async playList(items, secs) {
       this.stop(false);
+      if (!items.length) return;
+      this.list = items; this.secs = secs; this.idx = -1;
+      log("info", "Playlist on the lights", { patterns: items.length, secs });
+      await this.next();
+    },
+    async next() {
+      if (!this.list) return;
+      clearTimeout(this.listTimer);
+      this.idx = (this.idx + 1) % this.list.length;
+      const it = this.list[this.idx];
+      try { await this.play(it.text, it.meta.name, BT.defaultParams(it.meta), true); }
+      catch (e) { log("warn", "Playlist skipped " + it.meta.id + ": " + e.message); }
+      if (this.list) this.listTimer = setTimeout(() => this.next(), this.secs * 1000);
+    },
+    async play(text, name, params, inList) {
+      if (!inList) { this.list = null; clearTimeout(this.listTimer); }
+      this.stop(false, true);
       this.text = text; this.name = name; this.params = Object.assign({}, params); this.t = 0; this.last = 0;
       const r = new Host.Runner("lights");
       this.runner = r;
-      r.onError = (m) => { if (this.runner === r) { this.stop(true); toast("Stopped on your lights: " + (m.message || "error")); } };
+      r.onError = (m) => { if (this.runner !== r) return; if (this.list && this.list.length > 1) { this.next(); return; } this.stop(true); toast("Stopped on your lights: " + (m.message || "error")); };
       await r.load(text, { N: PAD.len || 60, layoutKind: "strip", params: this.params, seed: 7 });
       if (this.runner !== r) return;
       toParent({ type: "start" });
@@ -176,7 +195,8 @@
       this.busy = false;
     },
     setParams(text, p) { if (this.runner && text === this.text) { Object.assign(this.params, p); this.runner.setParams(p); } },
-    stop(tellPad) {
+    stop(tellPad, keepList) {
+      if (!keepList) { this.list = null; clearTimeout(this.listTimer); }
       if (this.timer) clearInterval(this.timer);
       this.timer = null; this.busy = false;
       if (this.runner) { this.runner.stop(); this.runner = null; if (tellPad) toParent({ type: "stop" }); }
@@ -187,7 +207,8 @@
       const pill = document.getElementById("padPill");
       if (pill) {
         pill.hidden = !PAD.on;
-        put(pill, this.runner ? h("span", {}, "On your lights: " + this.name + " ") : h("span", {}, "Connected to your pad (" + PAD.len + " LEDs)"),
+        put(pill, this.runner ? h("span", {}, "On your lights: " + this.name + (this.list ? " (" + (this.idx + 1) + " of " + this.list.length + ")" : "") + " ") : h("span", {}, "Connected to your pad (" + PAD.len + " LEDs)"),
+          this.runner && this.list ? h("button", { type: "button", class: "link", onclick: () => this.next() }, "Next") : null,
           this.runner ? h("button", { type: "button", class: "link", onclick: () => this.stop(true) }, "Stop") : null);
       }
       if (this.onChange) this.onChange();
@@ -357,6 +378,9 @@
     const fresh = () => items.filter(i => statusOf(seen, i));
     let votes = new Map();
     const tags = [...new Set(items.flatMap(i => i.meta.tags || []))].sort();
+    // Moods are made from tags, so a pattern only needs good tags to land in the right ones.
+    const MOODS = { soothing: ["calm", "relax", "night", "warm", "water", "slow"], party: ["fast", "music", "audio", "rainbow", "party", "rave", "beat"] };
+    const inMood = (i, m) => (i.meta.tags || []).some(t => MOODS[m].includes(t));
     let filter = fresh().length ? "new" : "all", q = "", sort = prefs.sort || "newest";
     const grid = h("div", { class: "grid" });
     const shapeSel = h("select", { "aria-label": "Preview shape", onchange: e => { prefs.shape = e.target.value; savePrefs(); render(); } },
@@ -370,7 +394,9 @@
     function paintChips() {
       const n = fresh().length, f = favs().size;
       const chip = (key, label) => h("button", { class: "chip" + (key === "new" ? " hot" : ""), type: "button", "aria-pressed": filter === key ? "true" : "false", onclick: () => { filter = key; paintChips(); render(); } }, label);
-      put(chips, chip("all", "All " + items.length), n ? chip("new", "What's new " + n) : null, f ? chip("favs", "★ Favourites " + f) : null, tags.map(t => chip("tag:" + t, t)));
+      const crowd = [...votes.values()].some(v => v.count > 0);
+      put(chips, chip("all", "All " + items.length), n ? chip("new", "What's new " + n) : null, f ? chip("favs", "★ Favourites " + f) : null,
+        crowd ? chip("crowd", "▲ Crowd favourites") : null, chip("mood:soothing", "Soothing"), chip("mood:party", "Party / rave"), tags.map(t => chip("tag:" + t, t)));
       const fr = fresh();
       put(newBox, fr.length ? h("div", { class: "banner", style: "display:flex;flex-wrap:wrap;gap:10px;align-items:center" },
         h("span", { style: "flex:1;min-width:14em" }, h("b", {}, fr.length + (fr.length === 1 ? " pattern is" : " patterns are") + " new or updated since your last visit. "), "They're marked below."),
@@ -378,6 +404,41 @@
         h("button", { class: "btn", type: "button", onclick: () => { fr.forEach(markSeen); Object.assign(seen, store.get("seen", {})); if (filter === "new") filter = "all"; paintChips(); render(); } }, "Mark all as seen")) : null);
     }
     const search = h("input", { type: "search", placeholder: "Search", "aria-label": "Search patterns", oninput: e => { q = e.target.value.toLowerCase(); render(); } });
+    // The patterns showing right now (a mood, favourites, crowd favourites, a tag, a search) as a set:
+    // download them, or play them on real lights as a playlist. They look far better in person.
+    const theseBox = h("div", { class: "these" });
+    const secsSel = h("select", { "aria-label": "Time on each pattern" }, [[30, "30 seconds each"], [60, "1 minute each"], [120, "2 minutes each"], [300, "5 minutes each"]].map(([v, l]) => h("option", { value: v, selected: v === (prefs.listSecs || 60) }, l)));
+    secsSel.onchange = () => { prefs.listSecs = +secsSel.value; savePrefs(); };
+    const withFlash = h("input", { type: "checkbox" });
+    function setName() {
+      return filter === "favs" ? "favourites" : filter === "crowd" ? "crowd-favourites" : filter.startsWith("mood:") ? filter.slice(5) : filter.startsWith("tag:") ? filter.slice(4) : filter === "new" ? "new" : q ? "search" : "all";
+    }
+    let lastShown = [];
+    Lights.onChange = () => { if (theseBox.isConnected) paintThese(lastShown); };
+    function paintThese(shown) {
+      lastShown = shown;
+      const n = shown.length, flashing = shown.filter(i => i.flashing).length;
+      if (!n) { put(theseBox); return; }
+      const listFor = () => shown.filter(i => withFlash.checked || !i.flashing);
+      const playBtn = h("button", { class: "btn main", type: "button", onclick: async () => {
+        const list = listFor();
+        if (!list.length) { toast("Every one of these flashes. Tick \"Include flashing ones\" to play them."); return; }
+        const secs = +secsSel.value;
+        if (inPad) { if (PAD.on) await Lights.playList(list, secs); return; }
+        const a = store.get("padAddr") || prompt("Your BTL Macropad's address (on its page, or try btl-macropad.local):", "btl-macropad.local");
+        if (!a) return;
+        const addr = String(a).trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+        if (!/^[a-z0-9.-]+(:\d+)?$/i.test(addr)) { toast("That doesn't look like an address."); return; }
+        store.set("padAddr", addr);
+        window.open("http://" + addr + "/#patterns/l/" + secs + "/" + list.map(i => i.meta.id).join(","), "_blank", "noopener");
+      } }, "Play these on my lights");
+      put(theseBox,
+        h("p", { class: "muted", style: "margin:0;flex:1 1 18em" }, h("b", {}, "They look much better on real lights than on a screen. "),
+          "Play the ", n, n === 1 ? " pattern" : " patterns", " shown here on your lights as a playlist, or download them to try in your own setup."),
+        h("div", { class: "actions" }, (inPad && !PAD.on) ? null : playBtn, secsSel,
+          h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + setName() + "-" + localDay() + ".zip", shown) }, "Download these (" + n + ")")),
+        flashing ? h("label", { class: "chk" }, withFlash, h("span", {}, "Include the " + flashing + " flashing " + (flashing === 1 ? "one" : "ones"))) : null);
+    }
     put(app,
       h("div", { class: "intro" },
         h("div", {}, h("h1", {}, "Light pattern simulator"),
@@ -387,21 +448,25 @@
           h("a", { class: "btn main", href: "#/make" }, "Make or check a pattern"))),
       newBox,
       h("div", { class: "bar" }, h("label", {}, h("span", {}, "Shape"), shapeSel), h("label", {}, h("span", {}, "Cover"), diffSel), h("label", {}, h("span", {}, "Sort"), sortSel), search, chips),
+      theseBox,
       grid,
       h("p", { class: "muted mobile-dl", style: "margin-top:18px" }, h("button", { class: "link", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", items) }, "Download all " + items.length + " patterns"), " as one .zip file."));
     paintChips();
-    loadVotes().then(v => { votes = v; if (v.size) render(); });
+    loadVotes().then(v => { votes = v; if (v.size) { paintChips(); render(); } });
     function render() {
       stopAll();
       if (cardObserver) cardObserver.disconnect();
       put(grid);
       const fv = favs();
       const dateOf = i => i.updated || i.added || "";
-      let shown = items.filter(i => (filter === "all" || (filter === "new" && statusOf(seen, i)) || (filter === "favs" && fv.has(i.meta.id)) || (filter.startsWith("tag:") && (i.meta.tags || []).includes(filter.slice(4)))) &&
+      let shown = items.filter(i => (filter === "all" || (filter === "new" && statusOf(seen, i)) || (filter === "favs" && fv.has(i.meta.id)) || (filter.startsWith("tag:") && (i.meta.tags || []).includes(filter.slice(4))) ||
+          (filter.startsWith("mood:") && inMood(i, filter.slice(5))) || (filter === "crowd" && ((votes.get(i.meta.id) || {}).count || 0) > 0)) &&
         (!q || (i.meta.name + " " + (i.meta.description || "") + " " + (i.meta.tags || []).join(" ")).toLowerCase().includes(q)));
       shown = shown.slice().sort(sort === "name" ? (a, b) => a.meta.name.localeCompare(b.meta.name)
         : sort === "votes" ? (a, b) => ((votes.get(b.meta.id) || {}).count || 0) - ((votes.get(a.meta.id) || {}).count || 0) || dateOf(b).localeCompare(dateOf(a))
         : (a, b) => dateOf(b).localeCompare(dateOf(a)));
+      if (filter === "crowd") shown = shown.sort((a, b) => ((votes.get(b.meta.id) || {}).count || 0) - ((votes.get(a.meta.id) || {}).count || 0)).slice(0, 20);
+      paintThese(shown);
       if (!shown.length) grid.append(h("p", { class: "muted" }, filter === "favs" ? "No favourites yet: tap ☆ on a pattern." : "Nothing matches."));
       cardObserver = new IntersectionObserver(entries => entries.forEach(en => {
         const c = en.target._card;
@@ -673,6 +738,32 @@
     document.title = item.meta.name + " · BTL Patterns";
   }
 
+  // A playlist from a link (/l/<seconds>/<id>,<id>,...): what it holds, and a button to start it.
+  async function showList(rest) {
+    setNav(null); stopAll();
+    const m = /^(\d+)\/([a-z0-9,-]+)$/.exec(rest);
+    let items;
+    try { items = await loadLibrary(); } catch (e) { put(app, h("div", { class: "banner bad" }, "Couldn't load the library: " + e.message)); return; }
+    const ids = m ? m[2].split(",").slice(0, 100) : [];
+    const list = ids.map(id => items.find(i => i.meta.id === id)).filter(Boolean);
+    const secs = m ? Math.max(10, Math.min(3600, +m[1])) : 60;
+    if (!list.length) { put(app, h("div", { class: "banner" }, "This playlist is empty. ", h("a", { href: "#/" }, "Back to the library"))); return; }
+    const flashing = list.filter(i => i.flashing).length, withFlash = h("input", { type: "checkbox" });
+    const go = h("button", { class: "btn main", type: "button", onclick: () => {
+      const l = list.filter(i => withFlash.checked || !i.flashing);
+      if (!l.length) { toast("Every one of these flashes. Tick the box to play them."); return; }
+      Lights.playList(l, secs);
+    } }, "Start the playlist on my lights");
+    put(app, h("p", {}, h("a", { href: "#/" }, "← Library")),
+      h("h1", {}, "Playlist"),
+      h("p", { class: "muted" }, list.length + " patterns, " + (secs < 60 ? secs + " seconds" : secs / 60 + (secs === 60 ? " minute" : " minutes")) + " each, round and round until you press Stop at the top."),
+      inPad ? (PAD.on ? h("div", { class: "actions" }, go) : h("p", { class: "muted" }, "Waiting for the pad…")) : h("p", {}, "Open this on your BTL Macropad's page to play it on your lights."),
+      inPad && PAD.on && flashing ? h("label", { class: "chk", style: "display:flex;gap:6px;margin-top:8px" }, withFlash, h("span", {}, "Include the " + flashing + " flashing " + (flashing === 1 ? "one" : "ones") + " (skipped otherwise)")) : null,
+      h("ol", {}, list.map(i => h("li", {}, h("a", { href: "#/p/" + i.meta.id }, i.meta.name), i.flashing ? " ⚠ flashing" : ""))));
+    if (inPad && !PAD.on) Lights.onChange = () => { if (PAD.on && location.hash.startsWith("#/l/")) showList(rest); };
+    else Lights.onChange = null;
+  }
+
   // A pattern from a link: check it first; only play right away if it passes.
   async function showShared(code) {
     setNav(null);
@@ -835,6 +926,7 @@
     window.scrollTo(0, 0);
     if (hash.startsWith("/p/")) showPattern(decodeURIComponent(hash.slice(3)));
     else if (hash.startsWith("/s/")) showShared(hash.slice(3));
+    else if (hash.startsWith("/l/")) showList(hash.slice(3));
     else if (hash === "/make") showMake();
     else if (hash === "/about") showAbout();
     else showLibrary();
