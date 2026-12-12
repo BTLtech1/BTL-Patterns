@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, mkdtempSync, mkdirSync, cpSync, rmSync } from "node:fs";
+import os from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import vm from "node:vm";
@@ -48,13 +49,56 @@ test("pixel and render patterns produce frames", () => {
   assert.ok(b.frame(1 / 30, 4).some(v => v > 0.3), "sand has piled up");
 });
 
-test("the strobe fixture fails the flash check, library patterns pass", () => {
+test("flashing is a guideline: the strobe fixture is allowed but marked flashing; calm patterns aren't", () => {
   const r = BT.check(fixture("strobe.btlfx"), compile, { N: 60, seconds: 4 });
-  assert.equal(r.ok, false);
-  assert.match(r.errors.join(" "), /strobe/);
+  assert.equal(r.ok, true, r.errors.join(";"));
+  assert.equal(r.flashing, true);
+  assert.match(r.cautions.join(" "), /seizures/);
   assert.ok(r.stats.flashPerSec > 3);
   const ok = BT.check(lib("amber-ember.btlfx"), compile, { N: 60, seconds: 4 });
   assert.equal(ok.ok, true, ok.errors.join(";"));
+  assert.equal(ok.flashing, false);
+});
+
+const pat = (body) => '/* btlfx {"btlfx":1,"id":"t-x","name":"T","version":"1.0.0"} */\n' + body;
+
+test("deep red flashing is caught even when brightness hardly changes", () => {
+  // red <-> blue at 5 Hz: the brightness swing is small, but saturated red comes and goes
+  const r = BT.check(pat("function pixel(i){ if (Math.floor(now()*10) % 2) rgb(255,0,0); else rgb(0,0,255) }"), compile, { N: 60, seconds: 4 });
+  assert.equal(r.flashing, true);
+  assert.ok(r.stats.redFlashPerSec > 3);
+  assert.match(r.cautions.join(" "), /red/i);
+});
+
+test("hard cuts between bright and dark get a note, slow fades don't", () => {
+  const cut = BT.check(pat("function pixel(i){ const on = Math.floor(now()/2) % 2; rgb(on?255:0, on?255:0, on?255:0) }"), compile, { N: 60, seconds: 8 });
+  assert.equal(cut.flashing, false);
+  assert.ok(cut.stats.hardCuts >= 2);
+  assert.match(cut.cautions.join(" "), /fade/);
+  const fade = BT.check(pat("function pixel(i){ const v = 0.5 + 0.5*Math.sin(now()); rgb(v*255, v*255, v*255) }"), compile, { N: 60, seconds: 8 });
+  assert.equal(fade.stats.hardCuts, 0);
+});
+
+test("names: the word filter blocks slurs and swearing but not innocent words, and blank authors are fine", () => {
+  for (const ok of ["Slow Breath", "Scunthorpe glow", "Cocktail hour", "Peacock", "Raccoon", "Japan night", "Assassin"]) assert.equal(BT.badWords(ok), false, ok);
+  for (const bad of ["Hitler mode", "H1tl3r", "f.u.c.k", "Fuuuuck yeah", "Nazi"]) assert.equal(BT.badWords(bad), true, bad);
+  const head = (m) => BT.parse('/* btlfx ' + JSON.stringify(Object.assign({ btlfx: 1, id: "n-x", name: "Nice", version: "1.0.0" }, m)) + ' */\nfunction pixel(i){ rgb(0,0,0) }').errors;
+  assert.deepEqual(head({}), []);
+  assert.match(head({ name: "Nazi glow" }).join(), /isn't allowed/);
+  assert.match(head({ author: "fuck" }).join(), /author/);
+  assert.match(head({ params: [{ id: "a", type: "choice", options: ["Calm", "Hitler"] }] }).join(), /setting 1/);
+  assert.match(head({ author: "x".repeat(41) }).join(), /40/);
+});
+
+test("setMeta renames a pattern and keeps its code", () => {
+  const t = lib("candle.btlfx");
+  const n = BT.setMeta(t, { name: "Tea light */ test", author: null, id: BT.slugify("Tea light */ test") });
+  const p = BT.parse(n);
+  assert.deepEqual(p.errors, []);
+  assert.equal(p.meta.name, "Tea light */ test");
+  assert.equal(p.meta.id, "tea-light-test");
+  assert.equal(p.meta.author, undefined);
+  assert.equal(p.body.trim(), BT.parse(t).body.trim());
 });
 
 test("power estimate: 300 LEDs full white is about 18 A", () => {
@@ -107,4 +151,38 @@ test("palettes: WLED Tertiary blends blue to red, names and numbers both work", 
   const inst = BT.instantiate(lib("btl-hourglass.btlfx"), compile, { N: 60 });
   for (let k = 0; k < 90; k++) inst.frame(1 / 30, k / 30);
   assert.ok(inst.frame(1 / 30, 3).some(v => v > 0.3), "hourglass draws with palettes");
+});
+
+test("library list is built from the files: new ones added, version bumps marked updated, deleted ones dropped", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "btlfx-idx-"));
+  const L = path.join(tmp, "site/library");
+  mkdirSync(L, { recursive: true });
+  cpSync(path.join(root, "site/library"), L, { recursive: true });
+  const run = (...a) => spawnSync(process.execPath, [path.join(root, "tools/build-index.mjs"), "--root=" + tmp, ...a], { encoding: "utf8" });
+  assert.equal(run("--check").status, 0, "the committed index.json is up to date");
+  // a new pattern: just its file
+  writeFileSync(path.join(L, "zz-new.btlfx"), '/* btlfx {"btlfx":1,"id":"zz-new","name":"ZZ New","version":"1.0.0"} */\nfunction pixel(i){ rgb(10,10,10) }\n');
+  // a new version of an existing one
+  const candle = path.join(L, "candle.btlfx");
+  writeFileSync(candle, readFileSync(candle, "utf8").replace(/"version":\s*"[^"]+"/, '"version": "9.9.9"'));
+  rmSync(path.join(L, "fireflies.btlfx"));
+  assert.equal(run("--check").status, 1);
+  const r = run("--today=2030-01-02");
+  assert.equal(r.status, 0, r.stderr);
+  const idx = JSON.parse(readFileSync(path.join(L, "index.json"), "utf8"));
+  const by = Object.fromEntries(idx.patterns.map(e => [e.file, e]));
+  assert.deepEqual(by["zz-new.btlfx"], { file: "zz-new.btlfx", reviewed: true, added: "2030-01-02", version: "1.0.0" });
+  assert.equal(by["candle.btlfx"].updated, "2030-01-02");
+  assert.equal(by["candle.btlfx"].added, "2026-12-11");
+  assert.equal(by["fireflies.btlfx"], undefined);
+  assert.equal(by["aurora.btlfx"].updated, undefined, "untouched patterns keep their dates");
+  assert.equal(run("--check").status, 0, "running it again changes nothing");
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+test("checker: every file in the library folder is checked, and a wrong file name fails there", () => {
+  const r = spawnSync(process.execPath, [path.join(root, "tools/btlfx-vet.mjs"), "--json"], { encoding: "utf8" });
+  const j = JSON.parse(r.stdout);
+  const files = readdirSync(path.join(root, "site/library")).filter(f => f.endsWith(".btlfx"));
+  assert.equal(j.reports.length, files.length);
 });

@@ -112,3 +112,15 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(
   .bar .chips{grid-column:1/-1;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.chip{flex:none}nav a{padding:8px 7px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){.brand::before{box-shadow:none}}
 .soundnote{margin:0;padding:8px 10px;border-top:1px solid var(--line);font-size:13.5px;line-height:1.45;color:var(--mute);background:var(--panel)}
+/* flashing patterns: labelled, never animated on their own */
+.badge.warn{color:var(--warn);border-color:rgba(255,207,92,.45)}
+.flashnote{height:96px;background:#0b0c0e;display:flex;align-items:center;justify-content:center;padding:0 12px;text-align:center;font-size:14px;color:var(--warn)}
+@media (max-width:600px){.flashnote{height:80px}}
+ul.cautions li{color:var(--warn)}
+.flashask .btn{margin-left:8px}
+/* send to BTL form */
+.sendbox{display:flex;flex-direction:column;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.sendbox[hidden]{display:none}
+.sendbox input[type=text]{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:inherit}
+.sendbox label.chk{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.card.tall .flashnote{height:180px}
