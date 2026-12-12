@@ -3,7 +3,7 @@
 Light patterns for LED strips that you can preview on a virtual strip, check for safety, and share as a file or a link.
 
 - **Live page:** https://btlstudios.org/patterns/ (also at https://btltech1.github.io/btl-macropad/patterns/)
-- **Version:** page 0.5.0, engine 0.3.0, pattern format 1 (shown at the bottom of the page)
+- **Version:** page 0.6.0, engine 0.3.0, pattern format 1 (shown at the bottom of the page)
 
 ## What's in `site/`
 
@@ -108,6 +108,7 @@ node --test tests/btlfx.test.mjs            # engine tests
 
 - **What's new:** your browser remembers which version of each pattern you've seen. On your next visit, new patterns are marked **New**, changed ones **Updated**, and a "What's new" filter and banner list them (with "Download the new ones"). Opening a pattern or pressing "Mark all as seen" clears the marks. The first visit just remembers everything.
 - **Sort:** newest first (by the `added` or `updated` date in `library/index.json`), most votes, or name.
+- **Sets:** **Soothing** and **Party / rave** (made from tags: soothing = calm, relax, night, warm, water, slow; party = fast, music, audio, rainbow, party, rave, beat), **Crowd favourites** (the top 20 by votes, once there are votes), favourites, any tag, or a search. Whatever is showing can be downloaded as one .zip, or played on your lights as a playlist (30 s to 5 min each, flashing ones skipped unless ticked). Playlist links look like `#/l/<seconds>/<id>,<id>,...`.
 - **Download all:** one .zip with every pattern file and a short README.
 - **Favourites (☆):** saved on your device only.
 - **Votes (▲):** 👍 reactions on one GitHub issue per pattern, titled `Vote: <pattern id>` with the label `pattern-vote`. The page reads the counts from GitHub's public API (one request, cached for 10 minutes); clicking the count opens the issue to vote. Patterns without an issue show no count.
