@@ -14,7 +14,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "0.3.0";   // engine version (shown in the page footer and logs)
+  const VERSION = "0.4.0";   // engine version (shown in the page footer and logs)
   const FORMAT = 1;          // .btlfx format version this engine reads
   const MAX_BYTES = 32768;   // pattern files bigger than this are refused
   const MAX_LEDS = 2048;
@@ -29,6 +29,13 @@
     "Proxy", "Reflect", "Atomics", "SharedArrayBuffer", "WebAssembly", "process", "module", "exports",
     "Buffer", "async", "await", "Promise"];
   const BANNED_RE = new RegExp("(^|[^A-Za-z0-9_$])(" + BANNED.join("|") + ")(?![A-Za-z0-9_$])");
+
+  // Tags a library pattern can have. A fixed list, because every tag becomes a filter on the library page.
+  // (Patterns shared by link may carry any tags; the checker holds library patterns to this list, at most 5.)
+  const TAGS = ["calm", "relax", "slow", "fast", "party", "music", "night", "cozy", "warm", "cool", "fire", "water",
+    "nature", "space", "sand", "rainbow", "holiday", "game", "retro", "particles", "random",
+    "red", "orange", "amber", "yellow", "green", "blue", "purple", "pink", "white"];
+  const MAX_TAGS = 5;
 
   // ---------------------------------------------------------------- parsing
   // Change header fields and keep the code as is, e.g. the name and author typed when submitting.
@@ -89,7 +96,9 @@
     if (typeof meta.version !== "string" || !/^\d+\.\d+\.\d+$/.test(meta.version)) e.push("\"version\" must look like 1.0.0");
     if (meta.author !== undefined && (typeof meta.author !== "string" || meta.author.length > 40)) e.push("\"author\" is optional, and 40 characters max");
     if (meta.description !== undefined && (typeof meta.description !== "string" || meta.description.length > 400)) e.push("\"description\" is optional, and 400 characters max");
+    if (meta.tags !== undefined && (!Array.isArray(meta.tags) || meta.tags.length > 12 || !meta.tags.every(t => typeof t === "string" && t.length > 0 && t.length <= 20))) e.push("\"tags\" is optional: a list of short words");
     const shown = [["name", meta.name], ["author", meta.author], ["description", meta.description]];
+    if (Array.isArray(meta.tags)) meta.tags.forEach(t => shown.push(["tags", t]));
     if (Array.isArray(meta.params)) meta.params.forEach((p, k) => { if (p) { shown.push(["setting " + (k + 1), p.label]); if (Array.isArray(p.options)) p.options.forEach(o => shown.push(["setting " + (k + 1), o])); } });
     for (const [where, t] of shown) if (badWords(t)) e.push("The " + where + " uses a word that isn't allowed. Please pick a different one.");
     if (meta.params !== undefined) {
@@ -485,7 +494,7 @@
     throw new Error("Not a BTL pattern link");
   }
 
-  const API = { VERSION, FORMAT, PALETTES, paletteRgb, MAX_BYTES, MAX_LEDS, BANNED, PREAMBLE_LINES, parse, setMeta, validateMeta, badWords, slugify, defaultParams, staticCheck, stripCode,
+  const API = { VERSION, FORMAT, PALETTES, paletteRgb, MAX_BYTES, MAX_LEDS, BANNED, PREAMBLE_LINES, parse, setMeta, validateMeta, badWords, slugify, TAGS, MAX_TAGS, defaultParams, staticCheck, stripCode,
     makeLayout, instantiate, wrapSource, toBytes, Meter, check, encodeShare, decodeShare, hsvToRgb, mulberry32 };
   root.BTLFX = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;

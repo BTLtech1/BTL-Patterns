@@ -1,4 +1,4 @@
-/* btlfx {"btlfx": 1, "id": "btl-hourglass-amber", "name": "BTL Hourglass Amber", "version": "1.0.0", "author": "BTL", "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.", "tags": ["sand", "particles", "calm", "amber", "warm"], "leds": 150,
+/* btlfx {"btlfx": 1, "id": "btl-hourglass-amber", "name": "BTL Hourglass Amber", "version": "1.1.0", "author": "BTL", "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.", "tags": ["sand", "particles", "calm", "amber", "warm"], "leds": 150,
   "params": [
     {"id": "interval", "label": "Time between drips", "min": 0.1, "max": 3, "default": 0.5, "step": 0.1, "unit": "s"},
     {"id": "amount", "label": "How much sand", "min": 0.1, "max": 0.9, "default": 0.6, "step": 0.05},
@@ -17,6 +17,8 @@ let ends, d, flying, timer, wait, M, amountWas;
 function setup() { build(); }
 
 function build() {
+  if (layout.kind === "matrix" && layout.rows >= 6) { build2D(); return; }
+  grid = null;
   M = Math.max(1, Math.min(N - 2, Math.round(N * params.amount)));
   ends = [[], []];
   for (let j = 0; j < M; j++) ends[1].push({ j, c: j / M, end: 1, glow: 0 });
@@ -44,6 +46,7 @@ function release() {
 function render(dt, t) {
   if (params.amount !== amountWas) build();
   dt = Math.min(dt, 0.05);
+  if (grid) { render2D(dt, t); return; }
   const g = params.gravity, dest = ends[d];
 
   if (wait > 0) { wait -= dt; if (wait <= 0) { d = 1 - d; timer = 0; } }
@@ -104,4 +107,84 @@ function paint(s, led, t, v) {
   else if (m === 5) p += s.c + t * 0.12;
   if (params.flip && s.end === 0) p += 0.47;
   setPalette(led, params.palette, p, v);
+}
+
+// ---------- On a matrix: a real 2D hourglass ----------
+// The LEDs of a matrix are wired back and forth (serpentine), so sand moving along the LED numbers would
+// zigzag. With 6 or more rows the sand lives on a grid instead: grains fall straight down, slide off the
+// sides of piles, and pass one at a time through the neck in the middle row (the glass around the neck is
+// a faint line). When the top is empty it waits, then turns over. Strip, ring and shelves use the 1D sand.
+let grid = null;
+function build2D() {
+  const W = layout.cols, H = layout.rows, at = new Int32Array(W * H).fill(-1);
+  for (let i = 0; i < N; i++) at[Math.round(layout.y[i] * (H - 1)) * W + Math.round(layout.x[i] * (W - 1))] = i;
+  const neckRow = Math.floor(H / 2), neckCol = Math.floor(W / 2), cells = new Array(W * H).fill(null);
+  let top = 0, bottom = 0;                                          // room on each side of the glass
+  for (let k = 0; k < W * H; k++) if (at[k] >= 0) { const r = Math.floor(k / W); if (r < neckRow) top++; else if (r > neckRow) bottom++; }
+  M = Math.max(1, Math.round(Math.min(top, bottom) * params.amount));
+  let n = 0;
+  for (let r = neckRow - 1; r >= 0 && n < M; r--)                 // fill the top half from the neck up, middle first
+    for (let k = 0; k < W && n < M; k++) {
+      const c = neckCol + (k % 2 ? -(k + 1) / 2 : k / 2);
+      if (c < 0 || c >= W || at[r * W + c] < 0) continue;
+      cells[r * W + c] = { j: n, c: n / M, end: 1, glow: 0, mv: false };
+      n++;
+    }
+  grid = { W, H, at, neckRow, neckCol, cells, g: 1, acc: 0, gate: params.interval, wait: 0 };
+  amountWas = params.amount;
+}
+const wall = (G, r, c) => c < 0 || c >= G.W || r < 0 || r >= G.H || G.at[r * G.W + c] < 0 || (r === G.neckRow && c !== G.neckCol);
+const free = (G, r, c) => !wall(G, r, c) && !G.cells[r * G.W + c];
+function move(G, r, c, nr, nc) { const s = G.cells[r * G.W + c]; G.cells[r * G.W + c] = null; G.cells[nr * G.W + nc] = s; s.mv = true; }
+function step2D() {
+  const G = grid, W = G.W, H = G.H, g = G.g;
+  let moved = 0, upstream = 0;
+  for (const s of G.cells) if (s) s.mv = false;
+  const flipX = random() < 0.5;
+  for (let rr = 0; rr < H; rr++) {
+    const r = g > 0 ? H - 1 - rr : rr, nr = r + g;               // lowest grains first
+    for (let cc = 0; cc < W; cc++) {
+      const c = flipX ? W - 1 - cc : cc, s = G.cells[r * W + c];
+      if (!s || s.mv) continue;
+      if ((r - G.neckRow) * g < 0) upstream++;                   // still in the top half
+      if (nr < 0 || nr >= H) continue;
+      if (nr === G.neckRow) {                                    // sitting on the glass: through the neck, or slide toward it
+        if (c === G.neckCol) {
+          if (G.gate >= params.interval && free(G, nr, c)) { move(G, r, c, nr, c); G.gate = params.variety ? -random() * params.interval * 0.4 : 0; moved++; }
+          continue;
+        }
+        const toward = c < G.neckCol ? 1 : -1;
+        if (free(G, r, c + toward) && random() < 0.6) { move(G, r, c, r, c + toward); moved++; }
+        continue;
+      }
+      if (free(G, nr, c)) { move(G, r, c, nr, c); moved++; continue; }
+      const a = random() < 0.5 ? -1 : 1;                         // slide off a pile, either side
+      if (r !== G.neckRow && free(G, nr, c + a) && free(G, r, c + a)) { move(G, r, c, nr, c + a); moved++; }
+      else if (r !== G.neckRow && free(G, nr, c - a) && free(G, r, c - a)) { move(G, r, c, nr, c - a); moved++; }
+      // sand flows a little: a grain on a steep slope shuffles sideways toward a drop two cells over
+      else if (r !== G.neckRow && free(G, r, c + a) && free(G, nr, c + 2 * a) && random() < 0.5) { move(G, r, c, r, c + a); moved++; }
+      else if (r !== G.neckRow && free(G, r, c - a) && free(G, nr, c - 2 * a) && random() < 0.5) { move(G, r, c, r, c - a); moved++; }
+    }
+  }
+  for (let k = 0; k < G.cells.length; k++) { const s = G.cells[k]; if (!s) continue; if (!s.mv && s.was) s.glow = 1; s.was = s.mv; s.end = Math.floor(k / W) > G.neckRow ? 0 : 1; }   // (end: which half it is in, for the colour flip)
+  return { moved, upstream };
+}
+function render2D(dt, t) {
+  const G = grid;
+  if (G.wait > 0) { G.wait -= dt; if (G.wait <= 0) G.g = -G.g; }
+  else {
+    G.gate += dt;
+    G.acc += dt * Math.max(4, Math.min(50, params.gravity / 6));   // gravity sets how fast grains fall (cells a second)
+    let st = null;
+    while (G.acc >= 1) { G.acc -= 1; st = step2D(); }
+    if (st && !st.moved && !st.upstream) G.wait = 1.2;
+  }
+  clear();
+  for (let c = 0; c < G.W; c++) { const led = G.at[G.neckRow * G.W + c]; if (led >= 0 && c !== G.neckCol) set(led, 0.025, 0.025, 0.03); }   // the glass
+  for (let k = 0; k < G.cells.length; k++) {
+    const s = G.cells[k];
+    if (!s) continue;
+    s.glow *= 0.92;
+    paint(s, G.at[k], t, s.mv ? 1 : 0.55 + 0.15 * noise(s.j * 0.61) + s.glow * 0.3);
+  }
 }

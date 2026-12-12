@@ -159,7 +159,10 @@ test("library list is built from the files: new ones added, version bumps marked
   mkdirSync(L, { recursive: true });
   cpSync(path.join(root, "site/library"), L, { recursive: true });
   const run = (...a) => spawnSync(process.execPath, [path.join(root, "tools/build-index.mjs"), "--root=" + tmp, ...a], { encoding: "utf8" });
-  assert.equal(run("--check").status, 0, "the committed index.json is up to date");
+  // A pull request adds only its .btlfx file, so the committed list may be behind here: bring the copy up to date
+  // first. (Keeping the real list current is the push-to-main job's work, not the tests'.)
+  assert.equal(run("--today=2026-01-01").status, 0);
+  assert.equal(run("--check").status, 0, "the list is stable once built");
   // a new pattern: just its file
   writeFileSync(path.join(L, "zz-new.btlfx"), '/* btlfx {"btlfx":1,"id":"zz-new","name":"ZZ New","version":"1.0.0"} */\nfunction pixel(i){ rgb(10,10,10) }\n');
   // a new version of an existing one
@@ -175,7 +178,7 @@ test("library list is built from the files: new ones added, version bumps marked
   assert.equal(by["candle.btlfx"].updated, "2030-01-02");
   assert.equal(by["candle.btlfx"].added, "2026-12-11");
   assert.equal(by["fireflies.btlfx"], undefined);
-  assert.equal(by["aurora.btlfx"].updated, undefined, "untouched patterns keep their dates");
+  assert.equal(by["ocean-waves.btlfx"].updated, undefined, "untouched patterns keep their dates");
   assert.equal(run("--check").status, 0, "running it again changes nothing");
   rmSync(tmp, { recursive: true, force: true });
 });

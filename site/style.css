@@ -146,3 +146,5 @@ ul.cautions li{color:var(--warn)}
 .knob i{position:absolute;left:50%;top:8px;width:4px;height:22px;margin-left:-2px;border-radius:2px;background:var(--acc)}
 @media (max-width:600px){.toycanvas{height:140px}.knob{width:72px;height:72px}}
 .btn[hidden]{display:none}
+.sendbox textarea{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:inherit;resize:vertical}
+.tagpick{display:flex;flex-wrap:wrap;gap:6px}

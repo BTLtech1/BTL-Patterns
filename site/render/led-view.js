@@ -1,8 +1,8 @@
 /* BTL Patterns: draws a strip of LEDs on a canvas so it looks like real lights.
  * Layout comes from BTLFX.makeLayout (strip, ring, shelves, matrix). Diffuser:
  *   bare     - you see each LED, with a soft glow around it
- *   frosted  - LEDs behind a milky cover: bigger, softer spots
- *   channel  - aluminium channel with a diffuser: one continuous glowing line */
+ *   frosted  - LEDs behind a milky cover: the dots all but disappear into wide, soft spots
+ *   channel  - aluminium channel with a diffuser: one continuous glowing line, neighbours blending */
 (function (root) {
   "use strict";
   // LED PWM values look much brighter to the eye than the same numbers on a screen. A gentle curve
@@ -50,13 +50,17 @@
       for (let i = 0; i < N; i++) { this.px[i] = this.box.x + L.x[i] * bw; this.py[i] = this.box.y + L.y[i] * bh; }
       // glow buffer: a small copy of the scene that gets stretched back up = cheap blur on every browser.
       // Its scale follows the LED spacing so each LED is about one soft pixel there (no blocky glow).
-      const k = this.diffuser === "channel" ? 0.9 : this.diffuser === "frosted" ? 1.4 : 1;
+      const k = this.diffuser === "channel" ? 0.9 : this.diffuser === "frosted" ? 2.2 : 1;
       const gs = Math.max(4, Math.min(28, Math.round(pitch * k / 1.3)));
       this.gs = gs;
       this.g.width = Math.max(2, Math.ceil(w / gs)); this.g.height = Math.max(2, Math.ceil(h / gs));
       // bloom buffer: the glow buffer squeezed 3x more
       this.b = this.b || document.createElement("canvas");
       this.b.width = Math.max(2, Math.ceil(this.g.width / 3)); this.b.height = Math.max(2, Math.ceil(this.g.height / 3));
+      // channel line buffer: the line is drawn small and stretched back up, so neighbouring LEDs blend
+      this.ls = Math.max(2, Math.min(6, Math.round(pitch / 2)));
+      this.l = this.l || document.createElement("canvas");
+      this.l.width = Math.max(2, Math.ceil(w / this.ls)); this.l.height = Math.max(2, Math.ceil(h / this.ls));
     }
     draw(bytes) {
       this.bytes = bytes;
@@ -94,7 +98,7 @@
         const R = bytes[i * 3], G = bytes[i * 3 + 1], B = bytes[i * 3 + 2];
         if ((R | G | B) === 0) continue;
         g.fillStyle = css(R, G, B);
-        g.fillRect(this.px[i] / gs - gsz / 2, this.py[i] / gs - gsz / 2, gsz, gsz);
+        g.beginPath(); g.arc(this.px[i] / gs, this.py[i] / gs, gsz / 2 + 0.25, 0, Math.PI * 2); g.fill();   // round, so no blocky glow
       }
       ctx.globalCompositeOperation = "lighter";
       ctx.imageSmoothingEnabled = true;
@@ -102,6 +106,7 @@
       const glowA = d === "channel" ? 1 : d === "frosted" ? 1 : 0.9;
       ctx.globalAlpha = glowA;
       ctx.drawImage(this.g, 0, 0, gw, gh, 0, 0, gw * gs, gh * gs);
+      if (d === "frosted") { ctx.globalAlpha = 0.25; ctx.drawImage(this.g, 0, 0, gw, gh, 0, 0, gw * gs, gh * gs); }   // the cover spreads the light: brighter, wider spots
       // a second, wider pass for bloom (same alignment, just softer)
       const bc = this.b.getContext("2d"), bw = this.b.width, bh = this.b.height;
       bc.globalCompositeOperation = "copy"; bc.imageSmoothingEnabled = true;
@@ -121,16 +126,16 @@
         ctx.drawImage(w2, 0, 0, ww, wh, -w * 0.02, cy - hh / 2, w * 1.04, hh);
       }
       // the LEDs themselves
-      ctx.globalAlpha = d === "bare" ? 1 : d === "frosted" ? 0.55 : 0.35;
-      const r0 = d === "channel" ? rad * 1.1 : rad;
-      for (let i = 0; i < N; i++) {
-        const R = bytes[i * 3], G = bytes[i * 3 + 1], B = bytes[i * 3 + 2];
-        if ((R | G | B) === 0) continue;
-        ctx.fillStyle = css(R, G, B);
-        ctx.beginPath();
-        if (d === "channel" && L.kind !== "matrix") ctx.rect(this.px[i] - pitch * 0.55, this.py[i] - r0, pitch * 1.1, r0 * 2);
-        else ctx.arc(this.px[i], this.py[i], r0, 0, Math.PI * 2);
-        ctx.fill();
+      if (d === "channel" && L.kind !== "matrix") this.drawChannel(bytes, N, rad);
+      else {
+        ctx.globalAlpha = d === "bare" ? 1 : d === "frosted" ? 0.14 : 0.35;
+        const r0 = d === "frosted" ? rad * 1.5 : d === "channel" ? rad * 1.1 : rad;
+        for (let i = 0; i < N; i++) {
+          const R = bytes[i * 3], G = bytes[i * 3 + 1], B = bytes[i * 3 + 2];
+          if ((R | G | B) === 0) continue;
+          ctx.fillStyle = css(R, G, B);
+          ctx.beginPath(); ctx.arc(this.px[i], this.py[i], r0, 0, Math.PI * 2); ctx.fill();
+        }
       }
       // a white-hot centre on bright bare LEDs, like the real chip
       if (d === "bare" && rad > 2 * dpr) {
@@ -143,6 +148,33 @@
         }
       }
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+    }
+    // Diffuser channel: one continuous line along the strip's shape (round ends), each LED colouring its
+    // own stretch from halfway to the previous LED to halfway to the next. Drawn on a small canvas and
+    // stretched back up, so neighbours blend into each other the way a real diffuser does. No dots.
+    drawChannel(bytes, N, rad) {
+      const L = this.layout, ls = this.ls, lc = this.l.getContext("2d"), lw = this.l.width, lh = this.l.height;
+      lc.globalCompositeOperation = "source-over"; lc.clearRect(0, 0, lw, lh);
+      lc.globalCompositeOperation = "lighter";
+      lc.lineWidth = Math.max(1, rad * 2.4 / ls); lc.lineCap = "round"; lc.lineJoin = "round";
+      const ring = L.kind === "ring";
+      const near = (a, b) => b >= 0 && b < N && !(L.kind === "shelves" && Math.abs(this.py[a] - this.py[b]) > 1);
+      for (let i = 0; i < N; i++) {
+        const R = bytes[i * 3], G = bytes[i * 3 + 1], B = bytes[i * 3 + 2];
+        if ((R | G | B) === 0) continue;
+        const p = ring ? (i + N - 1) % N : i - 1, n = ring ? (i + 1) % N : i + 1;
+        const x = this.px[i] / ls, y = this.py[i] / ls;
+        lc.strokeStyle = css(R, G, B);
+        lc.beginPath();
+        if (near(i, p)) lc.moveTo((this.px[p] / ls + x) / 2, (this.py[p] / ls + y) / 2); else lc.moveTo(x, y);
+        lc.lineTo(x, y);
+        if (near(i, n)) lc.lineTo((this.px[n] / ls + x) / 2, (this.py[n] / ls + y) / 2);
+        lc.stroke();
+      }
+      const ctx = this.ctx;
+      ctx.globalCompositeOperation = "lighter"; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(this.l, 0, 0, lw, lh, 0, 0, lw * ls, lh * ls);
     }
   }
   root.LedView = LedView;

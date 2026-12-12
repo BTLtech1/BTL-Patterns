@@ -74,6 +74,12 @@ if (!isMainThread) {
       if (ids.has(r.meta.id)) r.errors.push("id \"" + r.meta.id + "\" is also used by " + ids.get(r.meta.id));
       ids.set(r.meta.id, base);
       if (base !== r.meta.id + ".btlfx") (wholeLibrary ? r.errors : r.warnings).push("File name should be " + r.meta.id + ".btlfx");
+      // library patterns: a short description and tags from the fixed list (each tag is a filter on the page)
+      const libErr = wholeLibrary ? r.errors : r.warnings;
+      if (!r.meta.description || r.meta.description.trim().length < 15) libErr.push("Needs a short description (a sentence or two: colours, mood, speed, best shape)");
+      const tags = r.meta.tags || [];
+      if (tags.length > BT.MAX_TAGS) libErr.push("At most " + BT.MAX_TAGS + " tags");
+      for (const t of tags) if (!BT.TAGS.includes(t)) libErr.push("Tag \"" + t + "\" isn't on the list: " + BT.TAGS.join(", "));
       r.ok = r.errors.length === 0;
     }
     out.push({ file: base, ...r });

@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.8.0";
+  const APP_VERSION = "0.9.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -309,7 +309,7 @@
     const seen = seenMap(items);
     const fresh = () => items.filter(i => statusOf(seen, i));
     let votes = new Map();
-    const tags = [...new Set(items.flatMap(i => i.meta.tags || []))].sort();
+    const tags = [...new Set(items.flatMap(i => i.meta.tags || []))].filter(t => BT.TAGS.includes(t)).sort();
     // Moods are made from tags, so a pattern only needs good tags to land in the right ones.
     const MOODS = { soothing: ["calm", "relax", "night", "warm", "water", "slow"], party: ["fast", "music", "audio", "rainbow", "party", "rave", "beat"] };
     const inMood = (i, m) => (i.meta.tags || []).some(t => MOODS[m].includes(t));
@@ -386,7 +386,7 @@
       const dateOf = i => i.updated || i.added || "";
       let shown = items.filter(i => (filter === "all" || (filter === "new" && statusOf(seen, i)) || (filter === "favs" && fv.has(i.meta.id)) || (filter.startsWith("tag:") && (i.meta.tags || []).includes(filter.slice(4))) ||
           (filter.startsWith("mood:") && inMood(i, filter.slice(5))) || (filter === "crowd" && ((votes.get(i.meta.id) || {}).count || 0) > 0) || (filter === "picks" && i.pick)) &&
-        (!q || (i.meta.name + " " + (i.meta.description || "") + " " + (i.meta.tags || []).join(" ")).toLowerCase().includes(q)));
+        (!q || q.split(/\s+/).filter(Boolean).every(word => (i.meta.name + " " + (i.meta.description || "") + " " + (i.meta.tags || []).join(" ") + " " + (i.meta.author || "")).toLowerCase().includes(word))));
       shown = shown.slice().sort(sort === "name" ? (a, b) => a.meta.name.localeCompare(b.meta.name)
         : sort === "votes" ? (a, b) => ((votes.get(b.meta.id) || {}).count || 0) - ((votes.get(a.meta.id) || {}).count || 0) || dateOf(b).localeCompare(dateOf(a))
         : (a, b) => dateOf(b).localeCompare(dateOf(a)));
@@ -545,16 +545,25 @@
     function fillSend() {
       const nameIn = h("input", { type: "text", maxlength: 48, value: meta.name || "", required: true });
       const authorIn = h("input", { type: "text", maxlength: 40, value: meta.author || "", placeholder: "Leave blank to stay anonymous" });
+      const descIn = h("textarea", { rows: 3, maxlength: 300, placeholder: "One or two sentences: its colours, mood, speed, and the shape it looks best on." }, meta.description || "");
+      const picked = new Set((meta.tags || []).filter(t => BT.TAGS.includes(t)).slice(0, BT.MAX_TAGS));
+      const tagBox = h("div", { class: "tagpick" });
+      const paintTags = () => put(tagBox, BT.TAGS.map(t => h("button", { type: "button", class: "chip", "aria-pressed": picked.has(t) ? "true" : "false", onclick: () => {
+        if (picked.has(t)) picked.delete(t); else if (picked.size < BT.MAX_TAGS) picked.add(t); else { toast("Up to " + BT.MAX_TAGS + " tags."); return; }
+        paintTags(); } }, t)));
+      paintTags();
       const okIn = h("input", { type: "checkbox" });
       const msgBox = h("div", { class: "muted", style: "font-size:14px" });
       const prepared = async () => {
-        const name = nameIn.value.trim(), author = authorIn.value.trim();
+        const name = nameIn.value.trim(), author = authorIn.value.trim(), description = descIn.value.trim().replace(/\s+/g, " ");
         if (!name) throw new Error("Give it a name (BTL may tweak it).");
-        if (BT.badWords(name) || BT.badWords(author)) throw new Error("The name or author uses a word that isn't allowed. Please pick a different one.");
+        if (description.length < 15) throw new Error("Add a short description: a sentence or two about its colours, mood, speed and best shape.");
+        if (!picked.size) throw new Error("Pick at least one tag, so people can find it.");
+        if (BT.badWords(name) || BT.badWords(author) || BT.badWords(description)) throw new Error("The name, author or description uses a word that isn't allowed. Please pick a different one.");
         if (!okIn.checked) throw new Error("Tick the box to confirm you can share it.");
         const r = await fullCheck;
         if (!r.ok) throw new Error("Fix what the check found first (see Safety).");
-        const text = BT.setMeta(opts.text, { name, author: author || null, id: BT.slugify(name) });
+        const text = BT.setMeta(opts.text, { name, author: author || null, id: BT.slugify(name), description, tags: [...picked] });
         const p = BT.parse(text);
         if (p.errors.length) throw new Error(p.errors.join(" "));
         return { text, meta: p.meta, r };
@@ -591,6 +600,8 @@
       put(sendBox,
         h("label", {}, "Name ", h("span", { class: "muted" }, "(BTL may tweak it)")), nameIn,
         h("label", {}, "Your name or nickname ", h("span", { class: "muted" }, "(optional)")), authorIn,
+        h("label", {}, "Description"), descIn,
+        h("label", {}, "Tags ", h("span", { class: "muted" }, "(up to " + BT.MAX_TAGS + ")")), tagBox,
         h("label", { class: "chk" }, okIn, h("span", {}, "I made this, or have permission to share it, under the ", h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/blob/main/LICENSE", target: "_blank", rel: "noopener" }, "MIT licence"), ".")),
         h("div", { class: "actions" }, viaSite, viaGitHub),
         h("p", { class: "muted", style: "font-size:13px;margin:4px 0 0" }, url ? "Send needs no account. " : "", "Or add the file to the library yourself with a pull request on ",
