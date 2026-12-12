@@ -306,8 +306,8 @@
     const search = h("input", { type: "search", placeholder: "Search", "aria-label": "Search patterns", oninput: e => { q = e.target.value.toLowerCase(); render(); } });
     put(app,
       h("div", { class: "intro" },
-        h("div", {}, h("h1", {}, "Light patterns, tested before they touch your lights"),
-          h("p", { class: "muted" }, "Every pattern here plays live on a virtual strip. Each one is checked for flashing (flashing ones are marked and wait for you to press Play) and its power draw is estimated, so you know what your power supply needs. Tap one to try its settings.")),
+        h("div", {}, h("h1", {}, "Light pattern simulator"),
+          h("p", { class: "muted" }, "Every pattern here plays live on a virtual strip and is checked for strobing before it's added. Tap one to try its settings. Power use is shown as a rough guide; patterns run on any power supply.")),
         h("div", { class: "actions cta", style: "justify-content:flex-end" },
           h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", items) }, "Download all (" + items.length + ")"),
           h("a", { class: "btn main", href: "#/make" }, "Make or check a pattern"))),
