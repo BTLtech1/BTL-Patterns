@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.4.0";
+  const APP_VERSION = "0.5.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -137,6 +137,80 @@
     requestAnimationFrame(step);
   }
   function stopAll() { [...players].forEach(p => p.stop()); }
+
+  // ------------------------------------------------------------------ play on my lights
+  /* Two ways to reach real lights, because a website can't talk to devices on your home network:
+   * 1. Inside the BTL Macropad's own settings page: the pad opens this page in a frame ("?pad=1").
+   *    The pattern runs here, sealed off as always, and each frame goes to the pad page by postMessage;
+   *    the pad page passes it to the pad, which sends it to the WLED light(s) like its light toy does.
+   *    (This page can't reach the pad itself: it's https and the pad is http on your home network.)
+   * 2. Anywhere else: "Play on my lights" opens the pad's page at this pattern. */
+  const PAD = { on: false, len: 0, name: "" };
+  const inPad = new URLSearchParams(location.search).get("pad") === "1" && window.parent !== window;
+  const toParent = (m, transfer) => { try { window.parent.postMessage(Object.assign({ btlfx: 1 }, m), "*", transfer || []); } catch (e) {} };
+  const Lights = {
+    runner: null, timer: null, text: null, name: "", params: {}, t: 0, last: 0, busy: false, onChange: null,
+    async play(text, name, params) {
+      this.stop(false);
+      this.text = text; this.name = name; this.params = Object.assign({}, params); this.t = 0; this.last = 0;
+      const r = new Host.Runner("lights");
+      this.runner = r;
+      r.onError = (m) => { if (this.runner === r) { this.stop(true); toast("Stopped on your lights: " + (m.message || "error")); } };
+      await r.load(text, { N: PAD.len || 60, layoutKind: "strip", params: this.params, seed: 7 });
+      if (this.runner !== r) return;
+      toParent({ type: "start" });
+      this.timer = setInterval(() => this.tick(), 33);   // not requestAnimationFrame: that pauses in frames you can't see
+      log("info", "Playing on the lights", { name, N: PAD.len });
+      this.changed();
+    },
+    async tick() {
+      const r = this.runner;
+      if (!r || this.busy) return;
+      const now = performance.now(), dt = Math.min(0.1, this.last ? (now - this.last) / 1000 : 1 / 30);
+      this.last = now;
+      const p = r.frame(dt, this.t, getAudio(this.t));
+      if (!p) return;
+      this.t += dt; this.busy = true;
+      try { const bytes = await p; if (this.runner === r) toParent({ type: "frame", rgb: bytes }, [bytes.buffer]); }
+      catch (e) { /* reported through onError */ }
+      this.busy = false;
+    },
+    setParams(text, p) { if (this.runner && text === this.text) { Object.assign(this.params, p); this.runner.setParams(p); } },
+    stop(tellPad) {
+      if (this.timer) clearInterval(this.timer);
+      this.timer = null; this.busy = false;
+      if (this.runner) { this.runner.stop(); this.runner = null; if (tellPad) toParent({ type: "stop" }); }
+      this.text = null;
+      this.changed();
+    },
+    changed() {
+      const pill = document.getElementById("padPill");
+      if (pill) {
+        pill.hidden = !PAD.on;
+        put(pill, this.runner ? h("span", {}, "On your lights: " + this.name + " ") : h("span", {}, "Connected to your pad (" + PAD.len + " LEDs)"),
+          this.runner ? h("button", { type: "button", class: "link", onclick: () => this.stop(true) }, "Stop") : null);
+      }
+      if (this.onChange) this.onChange();
+    },
+  };
+  if (inPad) {
+    window.addEventListener("message", (ev) => {
+      if (ev.source !== window.parent) return;
+      const m = ev.data || {};
+      if (!m.btlfx) return;
+      if (m.type === "pad") {
+        const first = !PAD.on;
+        PAD.on = true; PAD.name = String(m.name || "BTL Macropad").slice(0, 40);
+        const len = Math.max(1, Math.min(2048, m.len | 0 || 60));
+        if (len !== PAD.len) { PAD.len = len; if (Lights.runner && Lights.text) Lights.play(Lights.text, Lights.name, Lights.params).catch(() => {}); }
+        if (first) log("info", "Connected to the pad", { len: PAD.len });
+        Lights.changed();
+      } else if (m.type === "stopped") {
+        if (Lights.runner) { Lights.stop(false); toast(String(m.why || "Stopped on the pad").slice(0, 120)); }
+      }
+    });
+    toParent({ type: "hello" });
+  }
 
   // ------------------------------------------------------------------ the library
   let library = null;   // [{file, reviewed, text, meta}]
@@ -379,6 +453,7 @@
   function patternView(opts) {
     const meta = opts.meta;
     let params = BT.defaultParams(meta);
+    const setP = (p) => { player.setParams(p); Lights.setParams(opts.text, p); };
     const canvas = h("canvas", { role: "img", "aria-label": "Live preview of " + meta.name });
     const stage = h("div", { class: "stage" + (prefs.shape === "strip" ? " strip" : "") }, canvas);
     const sAmps = h("b", {}, "–"), sPeak = h("b", {}, "–"), sFlash = h("b", {}, "–"), sMs = h("b", {}, "–");
@@ -422,11 +497,11 @@
       const id = "p_" + p.id;
       if (p.type === "choice") {
         paramBox.append(h("div", { class: "param" }, h("label", { for: id }, p.label || p.id),
-          h("select", { id, style: "grid-column:1/-1;width:100%", onchange: e => { params[p.id] = +e.target.value; player.setParams({ [p.id]: params[p.id] }); } },
+          h("select", { id, style: "grid-column:1/-1;width:100%", onchange: e => { params[p.id] = +e.target.value; setP({ [p.id]: params[p.id] }); } },
             p.options.map((o, k) => h("option", { value: k, selected: params[p.id] === k }, o)))));
       } else if ((p.type || "range") === "toggle") {
         paramBox.append(h("div", { class: "param toggle" },
-          h("input", { type: "checkbox", id, checked: !!params[p.id], onchange: e => { params[p.id] = e.target.checked; player.setParams({ [p.id]: params[p.id] }); } }),
+          h("input", { type: "checkbox", id, checked: !!params[p.id], onchange: e => { params[p.id] = e.target.checked; setP({ [p.id]: params[p.id] }); } }),
           h("label", { for: id }, p.label || p.id)));
       } else {
         const min = p.min ?? 0, max = p.max ?? 1, step = p.step || (max - min) / 100;
@@ -434,11 +509,11 @@
         paramBox.append(h("div", { class: "param" }, h("label", { for: id }, p.label || p.id), out,
           h("input", { type: "range", id, min, max, step, value: params[p.id], oninput: e => {
             params[p.id] = +e.target.value; out.textContent = fmtNum(params[p.id], step) + (p.unit ? " " + p.unit : "");
-            player.setParams({ [p.id]: params[p.id] });
+            setP({ [p.id]: params[p.id] });
           } })));
       }
     }
-    const resetBtn = (meta.params || []).length ? h("button", { class: "link", type: "button", onclick: () => { params = BT.defaultParams(meta); reload(); paramBox.querySelectorAll("input,select").forEach(inp => { const k = inp.id.slice(2); if (inp.type === "checkbox") inp.checked = !!params[k]; else if (inp.tagName === "SELECT") inp.value = params[k]; else { inp.value = params[k]; inp.dispatchEvent(new Event("input")); } }); } }, "Reset to defaults") : null;
+    const resetBtn = (meta.params || []).length ? h("button", { class: "link", type: "button", onclick: () => { params = BT.defaultParams(meta); reload(); Lights.setParams(opts.text, params); paramBox.querySelectorAll("input,select").forEach(inp => { const k = inp.id.slice(2); if (inp.type === "checkbox") inp.checked = !!params[k]; else if (inp.tagName === "SELECT") inp.value = params[k]; else { inp.value = params[k]; inp.dispatchEvent(new Event("input")); } }); } }, "Reset to defaults") : null;
 
     // safety report (full check: 300 LEDs, 20 seconds)
     const report = h("div", { class: "report" }, h("div", { class: "head" }, h("span", { class: "dot wait" }), "Checking safety…"));
@@ -509,7 +584,7 @@
         } catch (e) { put(msgBox, h("span", { style: "color:var(--bad)" }, e.message)); }
       } }, "Send through GitHub");
       const url = SITE.submit && typeof SITE.submit.url === "string" && /^\/[^/]/.test(SITE.submit.url) ? SITE.submit.url : null;   // same site only (the page's CSP allows nothing else)
-      const viaSite = url ? h("button", { class: "btn primary", type: "button", onclick: async (ev) => {
+      const viaSite = url ? h("button", { class: "btn main", type: "button", onclick: async (ev) => {
         const btn = ev.target;
         try {
           const { text, meta: m } = await prepared();
@@ -530,6 +605,36 @@
           h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/blob/main/CONTRIBUTING.md", target: "_blank", rel: "noopener" }, "GitHub"), "."),
         msgBox);
     }
+    // Play on my lights: inside the pad's page, straight to the lights; elsewhere, open the pad's page here.
+    const lightsBox = h("div", { class: "sendbox", hidden: true });
+    let lightsArmed = false;
+    const lightsBtn = h("button", { class: "btn main", type: "button", onclick: async () => {
+      if (inPad) {
+        if (Lights.text === opts.text) { Lights.stop(true); return; }
+        const r = await fullCheck;
+        if (!r.ok) { toast("This pattern didn't pass its checks, so it can't go on your lights."); return; }
+        if (r.flashing && !lightsArmed) { lightsArmed = true; lightsBtn.textContent = "Contains flashing: tap again to play on your lights"; return; }
+        lightsArmed = false;
+        try { await Lights.play(opts.text, meta.name, params); } catch (e) { toast("Couldn't start it: " + e.message); }
+        return;
+      }
+      lightsBox.hidden = !lightsBox.hidden;
+      if (lightsBox.hidden) return;
+      const addr = h("input", { type: "text", value: store.get("padAddr") || "btl-macropad.local", "aria-label": "Your pad's address" });
+      const go = h("button", { class: "btn", type: "button", onclick: async () => {
+        const a = addr.value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+        if (!/^[a-z0-9.-]+(:\d+)?$/i.test(a)) { toast("That doesn't look like an address. Try btl-macropad.local or the pad's number, like 192.168.1.50."); return; }
+        store.set("padAddr", a);
+        const route = opts.origin === "library" ? "/p/" + meta.id : "/s/" + await BT.encodeShare(opts.text);
+        window.open("http://" + a + "/#patterns" + route, "_blank", "noopener");
+      } }, "Open my pad");
+      put(lightsBox, h("label", {}, "Your BTL Macropad's address"), addr,
+        h("p", { class: "muted", style: "font-size:13px;margin:0" }, "Your pad's page opens at this pattern, ready to play it on your lights. It has to be on the same Wi-Fi as this device. The address is on the pad's page, or try btl-macropad.local."),
+        h("div", { class: "actions" }, go));
+    } }, "Play on my lights");
+    const paintLightsBtn = () => { lightsArmed = false; lightsBtn.textContent = inPad && Lights.text === opts.text ? "Stop on my lights" : "Play on my lights"; lightsBtn.hidden = inPad && !PAD.on; };
+    paintLightsBtn();
+    Lights.onChange = paintLightsBtn;
     const remix = opts.origin !== "editor" ? h("button", { class: "btn", type: "button", onclick: () => { stopAll(); store.set("draft", opts.text); location.hash = "#/make"; } }, "Open in editor") : null;
 
     const side = h("div", { class: "side" },
@@ -537,7 +642,7 @@
         h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, meta.name),
         h("div", { class: "muted", style: "font-size:14px" }, (meta.author ? "by " + meta.author + " · " : "") + "version " + meta.version + (meta.audio ? " · reacts to music" : "")),
         meta.description ? h("p", {}, meta.description) : null,
-        h("div", { class: "actions" }, shareBtn, dlBtn, remix, submit), sendBox),
+        h("div", { class: "actions" }, lightsBtn, shareBtn, dlBtn, remix, submit), lightsBox, sendBox),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
       h("div", { class: "panel" }, h("h2", {}, "Safety"), report),
       h("div", { class: "panel" }, h("details", {}, h("summary", {}, "Show the code"), h("pre", { class: "code" }, opts.text))));
@@ -681,13 +786,14 @@
       h("ol", {},
         li("Open it (from the library or ", h("a", { href: "#/make" }, "Make or check"), ") and press ", h("b", {}, "Copy share link"), " or ", h("b", {}, "Download file"), "."),
         li("Whoever opens the link sees the preview and its safety check, marked as not reviewed."),
-        li("To get it into the library, press ", h("b", {}, "Send to BTL for the library"), ". It opens a GitHub issue (free account) with the pattern's link and check results filled in. BTL reviews it and adds it."),
+        li("To get it into the library, press ", h("b", {}, "Send to BTL for the library"), ". Give it a name and, if you like, your name. It goes to BTL for review, without an account where this site has that set up, or as a GitHub issue."),
       ),
+      h("h2", { style: "margin-top:24px" }, "Playing a pattern on your lights"),
+      h("p", {}, "A website can't reach the lights on your home network, so patterns reach your lights through a ", h("a", { href: "https://github.com/BTLtech1/btl-macropad", target: "_blank", rel: "noopener" }, "BTL Macropad"), ". Press ", h("b", {}, "Play on my lights"), " and enter your pad's address: its own page opens at the pattern. Or open your pad's page and choose ", h("b", {}, "Patterns"), ". The pattern still runs sealed off in your browser; the pad only receives the colours and passes them to your WLED lights. Keep that page open while it plays."),
       h("h2", { style: "margin-top:24px" }, "Coming next"),
       h("ul", {},
-        li("Play a pattern on your own lights through BTL Music, then on the BTL Macropad without a computer."),
-        li("Preview on a photo of your room."),
-        li("Uploading straight from this page, with a review queue.")),
+        li("Play patterns on your lights from the BTL Music app on a computer, in the background."),
+        li("Preview on a photo of your room.")),
       h("p", { class: "muted" }, "Format and helper list: ", h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/blob/main/docs/FORMAT.md" }, "README on GitHub"), ".")));
   }
 

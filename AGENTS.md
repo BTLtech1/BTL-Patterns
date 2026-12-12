@@ -13,6 +13,14 @@ BTL Patterns: a library of light patterns for WLED strips, a browser page that p
 - `tools/build-index.mjs`: rebuilds `site/library/index.json` from the files (dates, version, flashing). CI runs it after merges to main and commits the result; contributors only add the `.btlfx` file.
 - `tests/`: `node --test tests/btlfx.test.mjs`.
 
+## Playing on real lights (pad mode)
+
+With `?pad=1` and a parent window, the page talks to the BTL Macropad's settings page by `postMessage` (all messages carry `btlfx: 1`):
+- page to pad: `hello`, `start`, `frame` (`rgb`: RGB bytes, one per LED), `stop`
+- pad to page: `pad` (`len`: LEDs to send, `name`), `stopped` (`why`)
+
+The page stays https and sandboxed; it never talks to the pad directly (it can't: the pad is http on a home network). The pad page checks the frame's origin. Keep it that way: the lights runner is just another sandboxed `Host.Runner`, and flashing patterns need a second tap before they go to the lights.
+
 ## Before every commit
 
 ```bash
