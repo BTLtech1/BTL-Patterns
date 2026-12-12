@@ -186,3 +186,25 @@ test("checker: every file in the library folder is checked, and a wrong file nam
   const files = readdirSync(path.join(root, "site/library")).filter(f => f.endsWith(".btlfx"));
   assert.equal(j.reports.length, files.length);
 });
+
+test("light toys: the browser build of the pad's toy code runs every toy in toys.json", async () => {
+  const m = await WebAssembly.compile(readFileSync(path.join(root, "site/toys/toys.wasm")));
+  const env = { sinf: Math.sin, cosf: Math.cos, expf: Math.exp, powf: Math.pow, exp2f: (x) => Math.pow(2, x), fminf: Math.min, fmaxf: Math.max };
+  for (const imp of WebAssembly.Module.imports(m)) assert.ok(imp.module === "env" && imp.name in env, "unexpected import " + imp.module + "." + imp.name);
+  const toys = JSON.parse(readFileSync(path.join(root, "site/toys/toys.json"), "utf8")).toys;
+  assert.ok(toys.length >= 20);
+  for (const t of toys) {
+    const T = (await WebAssembly.instantiate(m, { env })).exports;
+    assert.equal(T.offered(t.mode), 1, t.name + " is a toy the pad offers");
+    T.init(t.mode, 120, 7);
+    let lit = 0;
+    for (let f = 0; f < 90; f++) {
+      if (f % 15 === 0) T.turn(f % 30 ? 4 : -3);
+      if (t.mode === 20) T.music_bands(0.8, 0.5, 0.3, 0.6, 0.2, 0.4);
+      if (t.mode === 19 && f % 10 === 0) T.music_hit(1, 0, 0, 0, 0);
+      T.step(1 / 30);
+      if (new Uint8Array(T.memory.buffer, T.frame(), 360).some(v => v > 0)) lit++;
+    }
+    assert.ok(lit > 30, t.name + " lights up");
+  }
+});
