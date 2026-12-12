@@ -32,6 +32,7 @@ enum class Mode : uint8_t {
   MusicBars,// the BTL Music app again, as a row of level bars: the strip is split into sections with dark gaps, one bar per pitch range, bass to treble
   Matrix,   // plays by itself: green code rain. Bright pale-green heads fall along the strip leaving green trails that fade and flicker; the dials set speed and how many
   Finder,   // for setting up: one bright LED you move with the dial (1 LED a click; the other dial 10) and the page says its number; faint ticks every 10, brighter every 50
+  Drop,     // colour drop: bars of random lengths fall onto a stack at LED 0; turn the dial to change the falling bar's colour; land it on the same colour and both pop, the rest drop down. The second dial drops it faster
   Count
 };
 // Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
@@ -175,6 +176,12 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float iceReady[2] = {0, 0};                // seconds until that player can fire again
   float wallFirst[2] = {-9, -9}, wallLast[2] = {-9, -9}; uint8_t wallPushes[2] = {0, 0};
   float pongChill = 0;                       // seconds the ball stays chilled
+  // Colour drop: the stack (bottom first), the falling bar, and bars that are popping (fading out)
+  static const int DROP_MAX = 64, DROP_COLOURS = 4;
+  uint8_t dropLen[DROP_MAX] = {}, dropCol[DROP_MAX] = {}; int dropN = 0;
+  float dropPos = 0, dropSpeed = 0; uint8_t dropFallLen = 0, dropFallCol = 0; bool dropFalling = false;
+  float dropPop = 0; int dropPopFrom = 0, dropPopN = 0, dropPopLeds = 0;   // popping: seconds left, the stack index it starts at, how many bars, how many LEDs
+  float dropOver = 0, dropFast = 0; int dropScore = 0;   // game over fade (seconds left); a short burst of speed from the second dial
   static const int PONG_WIN = 5;
   int pmDir = 1;                                              // +1 running up the strip, -1 chasing the blue ghosts back
   float pmBoost = 0;                                          // extra speed from the dial, as a fraction of his normal speed; fades in under a second
@@ -221,6 +228,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Music) { musVol = musBass = musSwell = 0; musHue = musHueTo = 0; musWipe = 1; musAge = 99; musPunch = musGlow = 1; musClock = 0; musBeatOn = false; musBeatSec = 0.5f; musSinceBeat = 9; for (float& v : musSince) v = 9; }
     if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0;
       for (int s = 0; s < 2; s++) { iceOn[s] = false; iceReady[s] = 0; wallFirst[s] = wallLast[s] = -9; wallPushes[s] = 0; } pongChill = 0; }
+    if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
       for (int i = 0; i < 24; i++) {
@@ -261,6 +269,9 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         musPunch *= powf(1.12f, (float)clicks);
         if (musPunch < 0.3f) musPunch = 0.3f;
         if (musPunch > 2.5f) musPunch = 2.5f;
+        return;
+      case Mode::Drop:                          // the falling bar's colour, one step a click
+        if (dropFalling) dropFallCol = (uint8_t)(((int)dropFallCol + (clicks > 0 ? 1 : DROP_COLOURS - 1) + DROP_COLOURS * 4) % DROP_COLOURS);
         return;
       case Mode::Pong:                          // swing the near paddle: a flick out sends it out from its end; back into the wall twice fires ice
         if (clicks < 0 && pos < 0.8f) { pongWall(0); return; }
@@ -408,6 +419,9 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         musGlow += clicks * 0.1f;
         if (musGlow < 0) musGlow = 0;
         if (musGlow > 2.0f) musGlow = 2.0f;
+        return;
+      case Mode::Drop:                          // turn either way: it drops faster for a moment
+        dropFast = 0.6f;
         return;
       case Mode::Pong:                          // a second player takes over the far paddle from the computer
         two = true;
@@ -1005,6 +1019,52 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // ---------- Colour drop ----------
+  int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
+  int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
+  void dropNew() {
+    dropFallLen = (uint8_t)((1 + (int)(rand01() * 4)) * dropUnit());
+    if (dropFallLen > 4 * dropUnit()) dropFallLen = (uint8_t)(4 * dropUnit());
+    dropFallCol = (uint8_t)(rand01() * DROP_COLOURS) % DROP_COLOURS;
+    dropPos = (float)(len - dropFallLen); dropSpeed = len * 0.08f; dropFalling = true;
+  }
+  void stepDrop(float dt) {
+    if (dropOver > 0) { dropOver -= dt; if (dropOver <= 0) { dropN = 0; dropScore = 0; dropNew(); } return; }
+    if (dropPop > 0) {                                   // popping bars fade, then they're gone
+      dropPop -= dt;
+      if (dropPop <= 0) {
+        dropPop = 0;
+        dropN -= dropPopN; dropScore++;                  // (the popped bars are always the top of the stack)
+        if (!dropMatch()) dropNew();                     // what's left on top may match too: it pops next
+      }
+      return;
+    }
+    if (!dropFalling) { dropNew(); return; }
+    if (dropFast > 0) dropFast -= dt;
+    dropSpeed += len * 0.25f * dt;                       // it speeds up as it falls, gently
+    float sp = dropSpeed * (dropFast > 0 ? 4.0f : 1.0f);
+    dropPos -= sp * dt;
+    int top = dropTop();
+    if (dropPos <= top) {                                // landed
+      dropFalling = false;
+      if (dropN >= DROP_MAX || top + dropFallLen > len * 0.92f) { dropOver = 1.5f; return; }   // no room: game over
+      dropLen[dropN] = dropFallLen; dropCol[dropN] = dropFallCol; dropN++;
+      flashGlow = 0.3f;
+      if (!dropMatch()) dropNew();
+    }
+  }
+  // The top bars of the stack: a run of 2 or more in the same colour pops
+  bool dropMatch() {
+    if (dropN < 2) return false;
+    int k = dropN - 1, c = dropCol[k], n = 1;
+    while (k - n >= 0 && dropCol[k - n] == c) n++;
+    if (n < 2) return false;
+    dropPopFrom = dropN - n; dropPopN = n; dropPopLeds = 0;
+    for (int i = dropPopFrom; i < dropN; i++) dropPopLeds += dropLen[i];
+    dropPop = 0.45f;
+    return true;
+  }
+
   // ---------- Pinball ----------
   // pos / pos2 are the two paddles (near and far end). A ball is a Part: phase = its colour,
   // life = seconds it stays "hot" (passes through other balls, mixing colours), kind = which paddle made it hot (1 near, 2 far).
@@ -1432,6 +1492,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Music:      stepMusic(dt); return;
       case Mode::MusicBars:  stepBars(dt); return;
       case Mode::Pong:       stepPong(dt * 0.5f); stepPong(dt * 0.5f); return;
+      case Mode::Drop:       stepDrop(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -1490,6 +1551,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
         return c == 0;                                       // waiting for the next serve
       }
       case Mode::Pong:     return sinceInput < 20.0f || pongWin > 0;                 // the game waits a while for you, then the toy ends
+      case Mode::Drop:     return sinceInput < 30.0f || dropOver > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -1838,6 +1900,24 @@ inline void renderFinder(const Toy& t, uint8_t* px) {
   int i = t.findAt; if (i < 0) i = 0; if (i >= n) i = n - 1;
   uint8_t* o = px + i * 3; o[0] = 255; o[1] = o[2] = t.alt2 ? 0 : 255;      // white, or red after a click of the second dial
 }
+// Colour drop: four clear colours (red, yellow, green, blue), a dark LED between bars; popping bars fade out
+inline void renderDrop(const Toy& t, uint8_t* px) {
+  static const RGB DROPC[4] = {{255, 40, 30}, {255, 190, 0}, {40, 230, 60}, {40, 110, 255}};
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  float fade = t.dropOver > 0 ? t.dropOver / 1.5f : 1.0f;
+  auto bar = [&](int from, int cnt, RGB c, float v) {
+    for (int i = from; i < from + cnt - (cnt > 1 ? 1 : 0); i++) if (i >= 0 && i < n) { uint8_t* o = px + i * 3; o[0] = (uint8_t)(c.r * v); o[1] = (uint8_t)(c.g * v); o[2] = (uint8_t)(c.b * v); }
+  };
+  int at = 0;
+  for (int i = 0; i < t.dropN; i++) {
+    bool popping = t.dropPop > 0 && i >= t.dropPopFrom;
+    float v = 0.55f * fade * (popping ? t.dropPop / 0.45f : 1.0f);   // a soft fade, never a flash
+    bar(at, t.dropLen[i], DROPC[t.dropCol[i] % 4], v);
+    at += t.dropLen[i];
+  }
+  if (t.dropFalling) bar((int)(t.dropPos + 0.5f), t.dropFallLen, DROPC[t.dropFallCol % 4], 1.0f * fade);
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -2002,6 +2082,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Music:      renderMusic(t, px); return;
     case Mode::MusicBars:  renderBars(t, px); return;
     case Mode::Finder:     renderFinder(t, px); return;
+    case Mode::Drop:       renderDrop(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;

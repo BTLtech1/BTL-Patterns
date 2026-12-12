@@ -1,5 +1,5 @@
-/* btlfx {"btlfx": 1, "id": "btl-tetris", "name": "BTL Tetris", "version": "1.0.0", "author": "BTL",
-  "description": "Blocks play Tetris by themselves on a matrix: pieces fall, turn and slide into place, full rows fade away, and the game starts over when the stack reaches the top. On a strip, short bars drop and stack up instead.",
+/* btlfx {"btlfx": 1, "id": "btl-tetris", "name": "BTL Tetris", "version": "1.1.0", "author": "BTL",
+  "description": "Blocks play Tetris by themselves on a matrix: pieces fall, turn and slide into place, full rows fade away, and the game starts over when the stack reaches the top. On a strip, bars in four colours drop and stack; once four more have landed on top of two matching bars, the match pops and everything above drops down.",
   "tags": ["game", "retro", "rainbow"], "leds": 256,
   "params": [
     {"id": "speed", "label": "Falling speed (rows a second)", "min": 1, "max": 12, "default": 4, "step": 0.5},
@@ -40,7 +40,7 @@ function start() {
     for (let k = 0; k < W * H; k++) if (at[k] < 0) board[k] = -2;   // cells with no LED (a short last row) act as filled
     spawn();
   } else {
-    bars = []; barFall = null; dropBar();
+    bars = []; barFall = null; pop = null; dropBar();
   }
 }
 
@@ -141,23 +141,57 @@ function render2D(dt) {
 }
 
 // ---------- strip, ring, shelves ----------
-function dropBar() {
-  const len = randomInt(1, 4), top = bars.reduce((n, b) => n + b.len, 0);
-  if (top + len > N * 0.85) { over = 1.6; return; }
-  barFall = { len, pos: N - len, hue: params.colors === 3 ? params.hue : random() };
+// Bars in four colours drop onto a stack at LED 0. Two or more matching bars side by side pop once four
+// more bars have landed on top of them (buried treasure): they fade out softly, and everything above them
+// drops down to fill the gap, which can line up the next match.
+const HUES = [[0.0, 0.13, 0.33, 0.6], [0.95, 0.15, 0.42, 0.62], [0.0, 0.04, 0.08, 0.12]];
+function barHue() {
+  if (params.colors === 3) return { c: randomInt(0, 3), h: params.hue };
+  const c = randomInt(0, 3);
+  return { c, h: HUES[Math.min(2, params.colors)][c] };
 }
+function dropBar() {
+  const unit = Math.max(1, Math.min(6, Math.round(N / 50))), len = randomInt(1, 4) * unit, top = bars.reduce((n, b) => n + b.len, 0);
+  if (top + len > N * 0.88) { over = 1.6; return; }
+  const hc = barHue();
+  barFall = { len, pos: N - len, c: hc.c, hue: hc.h };
+}
+function findPop() {
+  for (let i = 0; i < bars.length; ) {
+    let j = i; while (j + 1 < bars.length && bars[j + 1].c === bars[i].c) j++;
+    if (j > i && bars.length - 1 - j >= 4) return { from: i, n: j - i + 1, t: 0 };   // 2+ matching, with 4 bars on top
+    i = j + 1;
+  }
+  return null;
+}
+let pop = null;
 function render1D(dt) {
-  if (over > 0) { over -= dt; if (over <= 0) start(); }
-  else if (barFall) {
+  if (over > 0) { over -= dt; if (over <= 0) { pop = null; start(); } }
+  else if (pop) {
+    pop.t += dt;
+    if (pop.t >= 0.6) {                                    // gone: the bars above fall into the gap
+      const gap = bars.slice(pop.from, pop.from + pop.n).reduce((n, b) => n + b.len, 0);
+      bars.splice(pop.from, pop.n);
+      for (let k = pop.from; k < bars.length; k++) bars[k].drop = (bars[k].drop || 0) + gap;
+      pop = null;
+    }
+  } else if (barFall) {
     const top = bars.reduce((n, b) => n + b.len, 0);
     barFall.pos -= dt * params.speed * Math.max(4, N / 15);
-    if (barFall.pos <= top) { bars.push({ len: barFall.len, hue: barFall.hue }); barFall = null; dropBar(); }
-  }
+    if (barFall.pos <= top) { bars.push({ len: barFall.len, c: barFall.c, hue: barFall.hue, drop: 0 }); barFall = null; pop = findPop(); if (!pop) dropBar(); }
+  } else if (!bars.some(b => b.drop > 0)) { pop = findPop(); if (!pop) dropBar(); }   // after a drop: another match, or the next bar
+  for (const b of bars) if (b.drop > 0) b.drop = Math.max(0, b.drop - dt * N * 0.6);   // falling into the gap
   const fade = over > 0 ? over / 1.6 : 1, sat = params.colors === 1 ? 0.45 : 0.85;
   clear();
   let p = 0;
-  for (const b of bars) { for (let k = 0; k < b.len - (b.len > 1 ? 1 : 0); k++) setHSV(p + k, b.hue, sat, params.bright * 0.7 * fade); p += b.len; }
-  if (barFall) for (let k = 0; k < barFall.len; k++) setHSV(Math.round(barFall.pos) + k, barFall.hue, sat, params.bright);
+  bars.forEach((b, k) => {
+    let v = params.bright * 0.7 * fade;
+    if (pop && k >= pop.from && k < pop.from + pop.n) v *= Math.max(0, 1 - pop.t / 0.6);   // a soft fade, never a flash
+    const at = p + Math.round(b.drop || 0);
+    for (let q = 0; q < b.len - (b.len > 1 ? 1 : 0); q++) setHSV(at + q, b.hue, sat, v);
+    p += b.len;
+  });
+  if (barFall) for (let k = 0; k < barFall.len - (barFall.len > 1 ? 1 : 0); k++) setHSV(Math.round(barFall.pos) + k, barFall.hue, sat, params.bright);
 }
 
 function render(dt, t) {

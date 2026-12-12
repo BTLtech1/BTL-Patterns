@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.9.0";
+  const APP_VERSION = "0.10.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -136,7 +136,7 @@
     };
     requestAnimationFrame(step);
   }
-  function stopAll() { [...players].forEach(p => p.stop()); }
+  function stopAll(keepHero) { [...players].forEach(p => { if (!(keepHero && p.hero)) p.stop(); }); }
 
   // ------------------------------------------------------------------ play on my lights
   /* A website can't reach devices on your home network, so "Play on my lights" opens the BTL Macropad's
@@ -301,7 +301,7 @@
 
   let cardObserver = null;
   async function showLibrary() {
-    setNav("library");
+    setNav("library"); stopAll();
     put(app, h("p", { class: "muted" }, "Loading the library…"));
     let items;
     try { items = await loadLibrary(); }
@@ -313,7 +313,7 @@
     // Moods are made from tags, so a pattern only needs good tags to land in the right ones.
     const MOODS = { soothing: ["calm", "relax", "night", "warm", "water", "slow"], party: ["fast", "music", "audio", "rainbow", "party", "rave", "beat"] };
     const inMood = (i, m) => (i.meta.tags || []).some(t => MOODS[m].includes(t));
-    let filter = fresh().length ? "new" : "all", q = "", sort = prefs.sort || "newest";
+    let filter = "all", q = "", sort = prefs.sort || "newest";
     const grid = h("div", { class: "grid" });
     const shapeSel = h("select", { "aria-label": "Preview shape", onchange: e => { prefs.shape = e.target.value; savePrefs(); render(); } },
       ["strip", "ring", "shelves", "matrix"].map(s => h("option", { value: s, selected: prefs.shape === s }, { strip: "Straight strip", ring: "Ring", shelves: "3 shelves", matrix: "Matrix" }[s])));
@@ -331,9 +331,8 @@
         items.some(i => i.pick) ? chip("picks", "BTL's picks") : null, crowd ? chip("crowd", "▲ Crowd favourites") : null, chip("mood:soothing", "Soothing"), chip("mood:party", "Party / rave"), tags.map(t => chip("tag:" + t, t)));
       const fr = fresh();
       put(newBox, fr.length ? h("div", { class: "banner", style: "display:flex;flex-wrap:wrap;gap:10px;align-items:center" },
-        h("span", { style: "flex:1;min-width:14em" }, h("b", {}, fr.length + (fr.length === 1 ? " pattern is" : " patterns are") + " new or updated since your last visit. "), "They're marked below."),
-        h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-new-" + localDay() + ".zip", fr) }, "Download the new ones"),
-        h("button", { class: "btn", type: "button", onclick: () => { fr.forEach(markSeen); Object.assign(seen, store.get("seen", {})); if (filter === "new") filter = "all"; paintChips(); render(); } }, "Mark all as seen")) : null);
+        h("span", { style: "flex:1;min-width:14em" }, h("b", {}, fr.length + (fr.length === 1 ? " pattern is" : " patterns are") + " new or updated since your last visit. "), "They're marked below, and count as seen once you've scrolled past them."),
+        h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-new-" + localDay() + ".zip", fr) }, "Download the new ones")) : null);
     }
     const search = h("input", { type: "search", placeholder: "Search", "aria-label": "Search patterns", oninput: e => { q = e.target.value.toLowerCase(); render(); } });
     // The patterns showing right now (a mood, favourites, crowd favourites, a tag, a search) as a set:
@@ -364,6 +363,65 @@
           h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + setName() + "-" + localDay() + ".zip", shown) }, "Download these (" + n + ")")),
         flashing ? h("label", { class: "chk" }, withFlash, h("span", {}, "Include the " + flashing + " flashing " + (flashing === 1 ? "one" : "ones"))) : null);
     }
+    // The showcase at the top: one wide strip that cycles through a few patterns by itself, with a
+    // second tab for the ones that move to music. It's the first thing a visitor sees moving.
+    const hero = (() => {
+      const calm = items.filter(i => !i.flashing);
+      const when = i => i.updated || i.added || "";
+      const byNew = (a, b) => when(b).localeCompare(when(a));
+      const picks = calm.filter(i => i.pick).sort((a, b) => a.pick - b.pick);
+      const lists = {
+        featured: (picks.length >= 3 ? picks : picks.concat(calm.filter(i => !i.pick && !i.meta.audio).sort(byNew))).slice(0, 10),
+        music: calm.filter(i => i.meta.audio).sort(byNew),
+      };
+      if (!lists.featured.length) return null;
+      let tab = "featured", k = 0, pl = null, timer = null, visible = true;
+      const canvas = h("canvas", { role: "img", "aria-label": "Live pattern preview" });
+      const nameLink = h("a", { class: "heroname" });
+      const desc = h("p", { class: "muted herodesc" });
+      const count = h("span", { class: "muted herocount" });
+      const sound = h("select", { "aria-label": "Sound", onchange: async e => { e.target.value = await setAudioMode(e.target.value); } },
+        h("option", { value: "demo" }, "Pretend beat"), h("option", { value: "mic" }, "Microphone"));
+      const soundRow = h("label", { class: "herosound" }, h("span", {}, "Sound"), sound);
+      const tabBtn = (key, label) => h("button", { class: "herotab", type: "button", role: "tab", "aria-selected": key === tab ? "true" : "false", onclick: () => { tab = key; k = 0; paint(); } }, label);
+      const tabs = h("div", { class: "herotabs", role: "tablist" });
+      const show = () => {
+        const list = lists[tab], item = list[k % list.length];
+        clearTimeout(timer);
+        if (pl) { pl.stop(); pl = null; }
+        nameLink.textContent = item.meta.name; nameLink.href = "#/p/" + item.meta.id;
+        desc.textContent = item.meta.description || "";
+        count.textContent = (k % list.length + 1) + " of " + list.length;
+        if (prevBtn) prevBtn.disabled = nextBtn.disabled = list.length < 2;
+        if (!visible) return;
+        pl = new Player(canvas, item.meta.id, 60); pl.hero = true;
+        pl.load(item.text, { shape: "strip", N: 120, params: {}, seed: 7, warmup: 20 }).catch(e => log("warn", "Showcase couldn't play " + item.meta.id + ": " + e.message));
+        if (list.length > 1) timer = setTimeout(() => { if (!box.isConnected) { if (pl) { pl.stop(); pl = null; } return; } k++; show(); }, 10000);
+      };
+      const paint = () => {
+        put(tabs, tabBtn("featured", picks.length ? "BTL's picks" : "Featured"), lists.music.length ? tabBtn("music", "♫ Moves to music") : null);
+        soundRow.hidden = tab !== "music";
+        if (tab === "music") sound.value = audioSrc.mode === "mic" ? "mic" : "demo";
+        show();
+      };
+      const step = d => { const n = lists[tab].length; k = (k + d + n) % n; show(); };
+      const prevBtn = h("button", { class: "btn", type: "button", "aria-label": "Previous pattern", onclick: () => step(-1) }, "‹");
+      const nextBtn = h("button", { class: "btn", type: "button", "aria-label": "Next pattern", onclick: () => step(1) }, "›");
+      const box = h("section", { class: "hero", "aria-label": "Pattern showcase" },
+        h("div", { class: "herotop" }, tabs, soundRow),
+        canvas,
+        h("div", { class: "herobar" },
+          prevBtn, h("div", { class: "heroinfo" }, h("div", {}, nameLink, " ", count), desc), nextBtn));
+      // Only runs while it's on screen, and stops for good once you leave the library.
+      new IntersectionObserver(es => es.forEach(en => {
+        if (!box.isConnected) { clearTimeout(timer); return; }
+        visible = en.isIntersecting;
+        if (!visible) { clearTimeout(timer); if (pl) { pl.stop(); pl = null; } }
+        else if (!pl) show();
+      })).observe(box);
+      paint();
+      return box;
+    })();
     put(app,
       h("div", { class: "intro" },
         h("div", {}, h("h1", {}, "Light pattern simulator"),
@@ -371,6 +429,7 @@
         h("div", { class: "actions cta", style: "justify-content:flex-end" },
           h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", items) }, "Download all (" + items.length + ")"),
           h("a", { class: "btn main", href: "#/make" }, "Make or check a pattern"))),
+      hero,
       newBox,
       h("div", { class: "bar" }, h("label", {}, h("span", {}, "Shape"), shapeSel), h("label", {}, h("span", {}, "Cover"), diffSel), h("label", {}, h("span", {}, "Sort"), sortSel), search, chips),
       theseBox,
@@ -379,7 +438,7 @@
     paintChips();
     loadVotes().then(v => { votes = v; if (v.size) { paintChips(); render(); } });
     function render() {
-      stopAll();
+      stopAll(true);
       if (cardObserver) cardObserver.disconnect();
       put(grid);
       const fv = favs();
@@ -396,7 +455,8 @@
       if (!shown.length) grid.append(h("p", { class: "muted" }, filter === "favs" ? "No favourites yet: tap ☆ on a pattern." : "Nothing matches."));
       cardObserver = new IntersectionObserver(entries => entries.forEach(en => {
         const c = en.target._card;
-        if (en.isIntersecting) c.start(); else c.stop();
+        if (en.isIntersecting) { c.start(); c.seenTimer = c.seenTimer || setTimeout(() => c.seen(), 1200); }
+        else { c.stop(); clearTimeout(c.seenTimer); c.seenTimer = null; }
       }), { rootMargin: "100px" });
       for (const item of shown) {
         const st = statusOf(seen, item), vote = votes.get(item.meta.id);
@@ -431,6 +491,7 @@
             });
           },
           stop() { if (pl) { pl.stop(); pl = null; } },
+          seen() { if (st) markSeen(item); },   // seen once it's been on screen a moment (its badge stays until the next visit)
         };
         grid.append(card);
         cardObserver.observe(card);

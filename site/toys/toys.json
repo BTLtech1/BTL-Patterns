@@ -154,6 +154,13 @@
       "name": "LED finder",
       "kind": "setup",
       "how": "For setting up: one bright LED that the toy dial moves one LED a click (the second dial ten; click it for a red light instead of white), with a faint mark every 50 LEDs. The settings page shows its number, with buttons that fill it in as where the toy starts or ends, or where the strip turns a corner"
+    },
+    {
+      "mode": 23,
+      "id": "colour-drop",
+      "name": "Colour drop",
+      "kind": "play",
+      "how": "Bars of random lengths fall onto a stack. Turn to change the falling bar's colour: land it on the same colour and both pop. The second dial drops it faster"
     }
   ]
 }
