@@ -111,6 +111,8 @@ avoids something that behaves differently on a board.
 
 ## Notes for firmware developers
 
+- The player is used by the BTL Macropad and by the WLED add-on ([wled/README.md](../wled/README.md)). Keep one-letter function names out of it: WLED defines macros called `R( G( B( W(`, and Arduino defines `BIN`.
+
 - `btlvm.h` is self-contained; copy it as is (the pad keeps a copy in `BTL_Macropad/btlvm.h`).
 - Its internal macros are prefixed `BTLVM_`. An earlier version used `BIN`, which Arduino already
   defines (`Serial.print(x, BIN)`); it silently replaced and then removed Arduino's. Keep the prefix.

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync, readdirSync, writeFileSync, mkdtempSync, mkdirSync, cpSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, mkdtempSync, existsSync, mkdirSync, cpSync, rmSync } from "node:fs";
 import os from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
@@ -271,4 +271,30 @@ test("board: every library pattern keeps running (no memory creeping up)", { ski
     assert.ok(r.ok, r.name + " translates");
     for (const [shape, sh] of Object.entries(r.shapes)) assert.ok(sh.ran, r.name + " on " + shape + ": " + sh.error);
   }
+});
+
+// The WLED add-on, run against a stand-in for WLED (wled/host). Needs WLED's copy of ArduinoJson 6:
+// set WLED_JSON to the folder holding ArduinoJson-v6.h, or it is fetched from WLED's repo.
+function wledJson() {
+  const want = "ArduinoJson-v6.h";
+  for (const d of [process.env.WLED_JSON, path.join(os.tmpdir(), "btl-wled-json")]) if (d && existsSync(path.join(d, want))) return d;
+  const d = path.join(os.tmpdir(), "btl-wled-json"); mkdirSync(d, { recursive: true });
+  const r = spawnSync("curl", ["-fsSL", "--max-time", "30", "-o", path.join(d, want), "https://raw.githubusercontent.com/wled/WLED/v16.0.1/wled00/src/dependencies/json/ArduinoJson-v6.h"]);
+  if (r.status !== 0) { rmSync(path.join(d, want), { force: true }); return null; }
+  return d;
+}
+test("WLED add-on: files become effects, play on a strip and a matrix, and failures are safe", { skip: spawnSync("g++", ["--version"]).status !== 0 && "needs g++" }, (t) => {
+  const json = wledJson();
+  if (!json) return t.skip("couldn't get WLED's ArduinoJson header");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "btl-wled-"));
+  const made = spawnSync("node", [path.join(root, "tools/btlp.mjs"), "--out=" + dir, ...["aurora", "candle", "fireflies", "beat-pulse", "btl-tetris", "btl-hourglass"].map(n => path.join(root, "site/library", n + ".btlfx"))], { encoding: "utf8" });
+  assert.equal(made.status, 0, made.stdout);
+  const exe = path.join(dir, "wledtest");
+  const cc = spawnSync("g++", ["-std=c++17", "-g", "-O1", "-fsanitize=address,undefined", "-I" + path.join(root, "wled/host"), "-I" + path.join(root, "board"), "-I" + json, "-o", exe, path.join(root, "wled/host/test.cpp")], { encoding: "utf8" });
+  assert.equal(cc.status, 0, cc.stderr);
+  const files = path.join(dir, "fs"); mkdirSync(files);
+  for (const f of readdirSync(dir)) if (f.endsWith(".btlp")) writeFileSync(path.join(files, f), readFileSync(path.join(dir, f)));
+  const run = spawnSync(exe, [files], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /all good/);
 });

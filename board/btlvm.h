@@ -128,8 +128,8 @@ class Vm {
     uint32_t off = allocCells(ledWords); if (!off && ledWords) return false;
     leds = reinterpret_cast<float*>(heap + off);
     for (uint32_t i = 0; i < ledWords; i++) leds[i] = 0;
-    G(G_N) = num((float)n);
-    G(G_PI2) = num(6.2831853f);
+    gvar(G_N) = num((float)n);
+    gvar(G_PI2) = num(6.2831853f);
     static const char* KINDS[] = {"strip", "ring", "shelves", "matrix"};
     V lay = newRec(8); if (lay == NUL) return false;
     V ax = newArr(n, n), ay = newArr(n, n); if (ax == NUL || ay == NUL) return false;
@@ -139,16 +139,16 @@ class Vm {
     setField(lay, "N", num((float)n)); setField(lay, "rows", num((float)rows)); setField(lay, "cols", num((float)cols));
     setField(lay, "x", ax); setField(lay, "y", ay);
     layX = ax; layY = ay;
-    G(G_LAYOUT) = lay;
-    G(G_PARAMS) = newRec(8);
+    gvar(G_LAYOUT) = lay;
+    gvar(G_PARAMS) = newRec(8);
     V au = newRec(5);
-    G(G_AUDIO) = au;
+    gvar(G_AUDIO) = au;
     setAudio(0, 0, 0, 0, 0);
     return !error;
   }
-  void setParam(const char* name, float v) { if (G(G_PARAMS) != NUL) setField(G(G_PARAMS), name, num(v)); }
+  void setParam(const char* name, float v) { if (gvar(G_PARAMS) != NUL) setField(gvar(G_PARAMS), name, num(v)); }
   void setAudio(float level, float bass, float mid, float high, float beat) {
-    V au = G(G_AUDIO); if (au == NUL) return;
+    V au = gvar(G_AUDIO); if (au == NUL) return;
     setField(au, "level", num(level)); setField(au, "bass", num(bass)); setField(au, "mid", num(mid));
     setField(au, "high", num(high)); setField(au, "beat", num(beat));
   }
@@ -209,7 +209,7 @@ class Vm {
   bool fail(const char* m) { if (!error) error = m; return false; }
   static uint16_t rd16(const uint8_t*& p) { uint16_t v = p[0] | (p[1] << 8); p += 2; return v; }
   static uint32_t rd32(const uint8_t*& p) { uint32_t v = p[0] | (p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); p += 4; return v; }
-  V& G(uint16_t i) { return heap[globals + i]; }
+  V& gvar(uint16_t i) { return heap[globals + i]; }
   int findSym(const char* s) {
     const uint8_t* p = symP; size_t n = strlen(s);
     for (uint32_t i = 0; i < nSym; i++) { if (p[0] == n && memcmp(p + 1, s, n) == 0) return (int)i; p += 1 + p[0]; }
@@ -493,9 +493,9 @@ class Vm {
         case PUSHK: *S++ = K[BTLVM_U16(1)]; ip += 3; continue;
         case PUSHNULL: *S++ = NUL; ip += 1; continue;
         case PUSHSYM: *S++ = box(T_SYM, BTLVM_U16(1)); ip += 3; continue;
-        case LOADG: *S++ = G(BTLVM_U16(1)); ip += 3; continue;
-        case STOREG: G(BTLVM_U16(1)) = S[-1]; ip += 3; continue;
-        case STOREGP: G(BTLVM_U16(1)) = *--S; ip += 3; continue;
+        case LOADG: *S++ = gvar(BTLVM_U16(1)); ip += 3; continue;
+        case STOREG: gvar(BTLVM_U16(1)) = S[-1]; ip += 3; continue;
+        case STOREGP: gvar(BTLVM_U16(1)) = *--S; ip += 3; continue;
         case LOADL: *S++ = Lc[ip[1]]; ip += 2; continue;
         case LOADL2: S[0] = Lc[ip[1]]; S[1] = Lc[ip[2]]; S += 2; ip += 3; continue;
         case STOREL: Lc[ip[1]] = S[-1]; ip += 2; continue;
@@ -517,7 +517,7 @@ class Vm {
           ip += 1; continue;
         }
         case GETF: { V r = S[-1]; if (!getField(r, BTLVM_U16(1), const_cast<uint8_t*>(ip) + 3, S[-1])) goto slow; ip += 4; continue; }
-        case LOADGF: { V r = G(BTLVM_U16(1)); if (!getField(r, BTLVM_U16(3), const_cast<uint8_t*>(ip) + 5, *S)) goto slow; S++; ip += 6; continue; }
+        case LOADGF: { V r = gvar(BTLVM_U16(1)); if (!getField(r, BTLVM_U16(3), const_cast<uint8_t*>(ip) + 5, *S)) goto slow; S++; ip += 6; continue; }
         case LOADLF: { V r = Lc[ip[1]]; if (!getField(r, BTLVM_U16(2), const_cast<uint8_t*>(ip) + 4, *S)) goto slow; S++; ip += 5; continue; }
         case SETF: case SETFP: {
           V v = S[-1], r = S[-2];
