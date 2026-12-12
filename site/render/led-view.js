@@ -103,10 +103,11 @@
       ctx.globalCompositeOperation = "lighter";
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      const glowA = d === "channel" ? 1 : d === "frosted" ? 1 : 0.9;
+      // LedView.glow (0..1, the Glow choice on the page) turns the glow, bloom and wall wash down or off
+      const glowA = (d === "channel" ? 1 : d === "frosted" ? 1 : 0.9) * LedView.glow;
       ctx.globalAlpha = glowA;
       ctx.drawImage(this.g, 0, 0, gw, gh, 0, 0, gw * gs, gh * gs);
-      if (d === "frosted") { ctx.globalAlpha = 0.25; ctx.drawImage(this.g, 0, 0, gw, gh, 0, 0, gw * gs, gh * gs); }   // the cover spreads the light: brighter, wider spots
+      if (d === "frosted") { ctx.globalAlpha = 0.25 * LedView.glow; ctx.drawImage(this.g, 0, 0, gw, gh, 0, 0, gw * gs, gh * gs); }   // the cover spreads the light: brighter, wider spots
       // a second, wider pass for bloom (same alignment, just softer)
       const bc = this.b.getContext("2d"), bw = this.b.width, bh = this.b.height;
       bc.globalCompositeOperation = "copy"; bc.imageSmoothingEnabled = true;
@@ -177,5 +178,6 @@
       ctx.drawImage(this.l, 0, 0, lw, lh, 0, 0, lw * ls, lh * ls);
     }
   }
+  LedView.glow = 1;
   root.LedView = LedView;
 })(window);

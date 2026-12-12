@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.12.0";
+  const APP_VERSION = "0.12.1";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -66,6 +66,7 @@
   };
   const fmtA = a => a < 10 ? a.toFixed(1) + " A" : Math.round(a) + " A";
   const prefs = Object.assign({ shape: "strip", diffuser: "bare", leds: 150 }, store.get("prefs", {}));
+  LedView.glow = prefs.glow == null ? 1 : Math.max(0, Math.min(1, +prefs.glow || 0));   // how much glow the previews draw
   const savePrefs = () => store.set("prefs", prefs);
   const CARD_LEDS = { strip: 60, ring: 48, shelves: 90, matrix: 64 };
 
@@ -403,6 +404,9 @@
       ["strip", "ring", "shelves", "matrix"].map(s => h("option", { value: s, selected: prefs.shape === s }, { strip: "Straight strip", ring: "Ring", shelves: "3 shelves", matrix: "Matrix" }[s])));
     const diffSel = h("select", { "aria-label": "Diffuser", onchange: e => { prefs.diffuser = e.target.value; savePrefs(); players.forEach(p => p.view.setDiffuser(prefs.diffuser)); } },
       [["bare", "Bare LEDs"], ["frosted", "Frosted cover"], ["channel", "Diffuser channel"]].map(([v, l]) => h("option", { value: v, selected: prefs.diffuser === v }, l)));
+    const GLOWS = [["1", "Full glow"], ["0.5", "Half glow"], ["0.2", "Low glow"], ["0", "No glow"]];
+    const glowSel = h("select", { "aria-label": "Glow around the LEDs", onchange: e => { prefs.glow = +e.target.value; LedView.glow = prefs.glow; savePrefs(); players.forEach(p => { if (p.view.bytes) p.view.draw(p.view.bytes); }); } },
+      GLOWS.map(([v, l]) => h("option", { value: v, selected: String(prefs.glow == null ? 1 : prefs.glow) === v }, l)));
     const sortSel = h("select", { "aria-label": "Sort", onchange: e => { sort = prefs.sort = e.target.value; savePrefs(); render(); } },
       [["newest", "Newest first"], ["votes", "Most votes"], ["name", "Name A–Z"]].map(([v, l]) => h("option", { value: v, selected: sort === v }, l)));
     const chips = h("div", { class: "chips" });
@@ -515,7 +519,7 @@
           h("a", { class: "btn main", href: "#/make" }, "Make or check a pattern"))),
       hero,
       newBox,
-      h("div", { class: "bar" }, h("label", {}, h("span", {}, "Shape"), shapeSel), h("label", {}, h("span", {}, "Cover"), diffSel), h("label", {}, h("span", {}, "Sort"), sortSel), search, chips),
+      h("div", { class: "bar" }, h("label", {}, h("span", {}, "Shape"), shapeSel), h("label", {}, h("span", {}, "Cover"), diffSel), h("label", {}, h("span", {}, "Glow"), glowSel), h("label", {}, h("span", {}, "Sort"), sortSel), search, chips),
       theseBox,
       grid,
       h("p", { class: "muted mobile-dl", style: "margin-top:18px" }, h("button", { class: "link", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", items) }, "Download all " + items.length + " patterns"), " as one .zip file."));
@@ -662,6 +666,9 @@
       sel("Shape", "shape", [["strip", "Strip"], ["ring", "Ring"], ["shelves", "3 shelves"], ["matrix", "Matrix"]], () => { stage.className = "stage" + (prefs.shape === "strip" ? " strip" : ""); reload(); }),
       sel("LEDs", "leds", [[30, "30"], [60, "60"], [100, "100"], [150, "150"], [300, "300"], [600, "600"]], reload),
       sel("Cover", "diffuser", [["bare", "Bare"], ["frosted", "Frosted"], ["channel", "Channel"]], () => player.view.setDiffuser(prefs.diffuser)),
+      h("label", { class: "muted", style: "display:flex;gap:6px;align-items:center;font-size:14px" }, "Glow",
+        h("select", { onchange: e => { prefs.glow = +e.target.value; LedView.glow = prefs.glow; savePrefs(); } },
+          [["1", "Full"], ["0.5", "Half"], ["0.2", "Low"], ["0", "Off"]].map(([v, l]) => h("option", { value: v, selected: String(prefs.glow == null ? 1 : prefs.glow) === v }, l)))),
       meta.audio ? h("label", { class: "muted", style: "display:flex;gap:6px;align-items:center;font-size:14px" }, "Sound",
         h("select", { onchange: async e => { e.target.value = await setAudioMode(e.target.value); } },
           [["demo", "Demo beat"], ["mic", "Microphone"], ["off", "Off"]].map(([v, l]) => h("option", { value: v, selected: audioSrc.mode === v }, l)))) : null);
