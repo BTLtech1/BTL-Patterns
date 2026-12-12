@@ -1,4 +1,4 @@
-/* btlfx {"btlfx": 1, "id": "btl-hourglass", "name": "BTL Hourglass", "version": "2.2.0", "author": "BTL",
+/* btlfx {"btlfx": 1, "id": "btl-hourglass", "name": "BTL Hourglass", "version": "2.2.1", "author": "BTL",
   "description": "A real hourglass: the sand starts piled at the far end and drips grain by grain to the other end, then it flips and runs back. Every drip lands its own way (a plain drop, a slam that kicks the pile up, a soft landing or a hop). Colours work like WLED's PS Hourglass: each grain has its own colour from the palette and changes colour when it falls.",
   "tags": ["sand", "particles", "calm"], "leds": 150,
   "params": [
@@ -202,6 +202,7 @@ function render2D(dt, t) {
 // grain shows as one short soft glow on the middle shelf as it falls past, then lands in the middle of the
 // bottom shelf, where the pile grows outwards. When the top is empty it waits, then turns over.
 let sh = null;
+const gapAt = (at, c) => at[0][c] < 0 || at[1][c] < 0 || at[2][c] < 0;   // a column some shelf doesn't reach
 function buildShelves() {
   const W = layout.cols, at = [[], [], []];
   for (let r = 0; r < 3; r++) for (let c = 0; c < W; c++) at[r][c] = -1;
@@ -211,8 +212,8 @@ function buildShelves() {
   }
   // only use columns every shelf has (the top one can be shorter when the LEDs don't divide by 3)
   let lo = 0, hi = W - 1;
-  while (lo < hi && at.some(row => row[lo] < 0)) lo++;
-  while (hi > lo && at.some(row => row[hi] < 0)) hi--;
+  while (lo < hi && gapAt(at, lo)) lo++;
+  while (hi > lo && gapAt(at, hi)) hi--;
   const span = hi - lo + 1, m = Math.max(1, Math.min(span - 1, Math.round(span * params.amount)));
   const piles = [[], [], []];
   for (let j = 0; j < m; j++) piles[2].push({ j, c: j / m, end: 1, glow: 0, x: 0 });

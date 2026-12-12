@@ -211,3 +211,43 @@ test("light toys: the browser build of the pad's toy code runs every toy in toys
     assert.ok(lit > 30, t.name + " lights up");
   }
 });
+
+// ---- board code: the translator (board/btlc.mjs) and the player (board/btlvm.h)
+test("board: library patterns translate, except the ones that still use closures", async () => {
+  const { compileBoard } = await import("../board/btlc.mjs");
+  const lib = path.join(root, "site/library");
+  for (const f of readdirSync(lib).filter(f => f.endsWith(".btlfx"))) {
+    const p = BT.parse(readFileSync(path.join(lib, f), "utf8"));
+    const r = compileBoard(p.body, { lineOffset: p.headerLines });
+    if (f === "btl-tetris.btlfx") { assert.equal(r.ok, false); assert.match(r.errors[0].msg, /plain for loop/); continue; }
+    assert.ok(r.ok, f + ": " + JSON.stringify(r.errors));
+    assert.ok(r.bytes.length < 8000, f + " board code is small");
+  }
+});
+
+test("board: the rules name the line and say what to do", async () => {
+  const { compileBoard } = await import("../board/btlc.mjs");
+  const bad = (code, re) => { const r = compileBoard(code); assert.equal(r.ok, false, code); assert.match(r.errors.map(e => e.msg).join(" "), re); return r; };
+  const r = bad("let a = [1, 2];\nfunction render() {\n  a.some(x => x > 1);\n}", /plain for loop/);
+  assert.equal(r.errors[0].line, 3);
+  bad("function render() { const s = `x${1}`; }", /template/);
+  bad("function render() { if (1 == 2) {} }", /===/);
+  bad("function render() { function inner() {} }", /top level/);
+  bad("function render() { switch (1) {} }", /switch/);
+  bad("function render() { const [a, b] = [1, 2]; }", /Unpacking/);
+  bad("function render() { N = 5; }", /given by the player/);
+  bad("function setup() {}", /render\(dt, t\) or pixel/);
+  assert.ok(compileBoard("const ledOf = (i) => i * 2;\nlet list = [];\nfunction render(dt) { list.push({ x: ledOf(1) }); list.length = 0; for (const p of list) p.x += dt; }").ok);
+});
+
+test("board: the player makes the same picture as the website", { skip: spawnSync("g++", ["--version"]).status !== 0 && "needs g++" }, () => {
+  const out = execFileSync("node", [path.join(root, "tools/board-check.mjs"), "--json", "--seconds=4",
+    ...["breathe", "aurora", "fireflies", "candle"].map(n => path.join(root, "site/library", n + ".btlfx"))], { encoding: "utf8" });
+  for (const r of JSON.parse(out)) {
+    assert.ok(r.ok, r.name);
+    for (const [shape, s] of Object.entries(r.shapes)) {
+      assert.ok(s.ran, r.name + " " + shape + ": " + s.error);
+      assert.ok(s.maxDiff < 0.01, r.name + " on " + shape + " differs by " + s.maxDiff);
+    }
+  }
+});

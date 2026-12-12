@@ -1,4 +1,4 @@
-/* btlfx {"btlfx": 1, "id": "btl-hourglass-amber", "name": "BTL Hourglass Amber", "version": "1.2.0", "author": "BTL", "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.", "tags": ["sand", "particles", "calm", "amber", "warm"], "leds": 150,
+/* btlfx {"btlfx": 1, "id": "btl-hourglass-amber", "name": "BTL Hourglass Amber", "version": "1.2.1", "author": "BTL", "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.", "tags": ["sand", "particles", "calm", "amber", "warm"], "leds": 150,
   "params": [
     {"id": "interval", "label": "Time between drips", "min": 0.1, "max": 3, "default": 0.5, "step": 0.1, "unit": "s"},
     {"id": "amount", "label": "How much sand", "min": 0.1, "max": 0.9, "default": 0.6, "step": 0.05},
@@ -198,6 +198,7 @@ function render2D(dt, t) {
 // grain shows as one short soft glow on the middle shelf as it falls past, then lands in the middle of the
 // bottom shelf, where the pile grows outwards. When the top is empty it waits, then turns over.
 let sh = null;
+const gapAt = (at, c) => at[0][c] < 0 || at[1][c] < 0 || at[2][c] < 0;   // a column some shelf doesn't reach
 function buildShelves() {
   const W = layout.cols, at = [[], [], []];
   for (let r = 0; r < 3; r++) for (let c = 0; c < W; c++) at[r][c] = -1;
@@ -207,8 +208,8 @@ function buildShelves() {
   }
   // only use columns every shelf has (the top one can be shorter when the LEDs don't divide by 3)
   let lo = 0, hi = W - 1;
-  while (lo < hi && at.some(row => row[lo] < 0)) lo++;
-  while (hi > lo && at.some(row => row[hi] < 0)) hi--;
+  while (lo < hi && gapAt(at, lo)) lo++;
+  while (hi > lo && gapAt(at, hi)) hi--;
   const span = hi - lo + 1, m = Math.max(1, Math.min(span - 1, Math.round(span * params.amount)));
   const piles = [[], [], []];
   for (let j = 0; j < m; j++) piles[2].push({ j, c: j / m, end: 1, glow: 0, x: 0 });
