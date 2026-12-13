@@ -6,7 +6,7 @@ and works with everything WLED already does: presets, playlists, schedules, segm
 
 Install page (a ready-made build for ESP32-C3): https://btltech1.github.io/BTL-Patterns/
 
-Status: **running on a real light** (ESP32-C3, 100 LEDs, WLED 16.0.1, December 2026). ESP32-C3 only so far.
+Status: **running on a real light** (ESP32-C3, 100 LEDs, WLED 16.0.1, December 2026): updating over Wi-Fi, adding patterns without a restart, the sliders and Send to my WLED light all work there. Installing on a blank board over USB has not been tried yet. ESP32-C3 only so far.
 
 ## How it works
 
