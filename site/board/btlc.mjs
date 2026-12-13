@@ -539,7 +539,7 @@ export function compileBoard(body, opts = {}) {
 export function packBoard(meta, code) {
   const m = new TextEncoder().encode(JSON.stringify({
     id: String(meta.id), name: String(meta.name || meta.id).slice(0, 48), version: String(meta.version || ""),
-    flashing: !!meta.flashing, params: meta.params || {},
+    flashing: !!meta.flashing, params: meta.params || {}, ui: meta.ui || [],
   }));
   if (m.length > 4000) throw new Error("Too many settings for a board file");
   const out = new Uint8Array(7 + m.length + code.length);
@@ -561,6 +561,16 @@ export function boardFile(body, headerLines, meta, numericDefaults, flashing) {
   if (!c.ok) return { ok: false, errors: c.errors };
   const params = {};
   for (const [k, v] of Object.entries(numericDefaults || {})) { const n = typeof v === "boolean" ? (v ? 1 : 0) : +v; if (Number.isFinite(n)) params[k] = n; }
-  const m = { id: meta.id, name: meta.name, version: meta.version, flashing: !!flashing, params };
+  // ui: what a light needs to offer the settings on its own controls, in the pattern's order:
+  //   [id, label, "r", min, max, step]  a slider      [id, label, "t"]  a switch      [id, label, "c", options]  a choice
+  const ui = [];
+  for (const q of meta.params || []) {
+    if (!(q.id in params)) continue;
+    const type = q.type || "range", label = String(q.label || q.id).slice(0, 24);
+    if (type === "toggle") ui.push([q.id, label, "t"]);
+    else if (type === "choice") ui.push([q.id, label, "c", (q.options || []).length]);
+    else ui.push([q.id, label, "r", +(q.min ?? 0), +(q.max ?? 1), +(q.step ?? 0)]);
+  }
+  const m = { id: meta.id, name: meta.name, version: meta.version, flashing: !!flashing, params, ui };
   return { ok: true, errors: [], file: packBoard(m, c.bytes), meta: m, codeBytes: c.bytes.length };
 }

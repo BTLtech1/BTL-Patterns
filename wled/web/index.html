@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTL build of WLED</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23141414'/%3E%3Ccircle cx='14' cy='32' r='6' fill='%23ffb02e'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23ff4f8b'/%3E%3Ccircle cx='50' cy='32' r='6' fill='%235aa9ff'/%3E%3C/svg%3E">
+<script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+<style>
+:root{--bg:#f4f4f2;--card:#fff;--ink:#1b1b1b;--mute:#5c5c5c;--line:#d6d6d2;--acc:#0b6bcb}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1f1f1f;--ink:#ececec;--mute:#a0a0a0;--line:#333;--acc:#5aa9ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 60px}h1{font-size:28px;margin:0 0 4px}h2{font-size:19px;margin:28px 0 8px}
+.sub{color:var(--mute)}section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;margin:16px 0}
+ol,ul{padding-left:22px}li{margin:5px 0}code{font-family:ui-monospace,Consolas,monospace;font-size:14px;background:var(--bg);padding:1px 5px;border-radius:3px}
+.install{text-align:center;padding:24px 16px}
+esp-web-install-button button{font:inherit;font-weight:600;font-size:17px;padding:12px 26px;border:0;border-radius:5px;background:var(--acc);color:#fff;cursor:pointer}
+img{max-width:100%;border:1px solid var(--line);border-radius:6px;background:#fff}a{color:var(--acc)}
+.have{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.have[hidden]{display:none}.have b{font-size:17px}
+.have input{font:inherit;width:200px;padding:7px 9px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink)}
+.have button,.have a.btn{font:inherit;font-weight:600;padding:7px 14px;border:0;border-radius:5px;background:var(--acc);color:#fff;cursor:pointer;text-decoration:none}
+.have .alt{background:none;color:var(--acc);padding:7px 4px;font-weight:400}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid var(--line);padding:6px 8px;text-align:left}
+</style></head><body><main>
+<h1>BTL build of WLED</h1>
+<div class="sub">WLED for your lights, with one addition: it plays patterns from the BTL pattern library as ordinary WLED effects. Version __VERSION__.</div>
+
+<section>
+  <b>What you get</b>
+  <ul>
+    <li>Everything <a href="https://kno.wled.ge/" target="_blank" rel="noopener">WLED</a> __WLED__ does: its own effects, presets, playlists, the app.</li>
+    <li>Up to 8 BTL patterns in the effect list, each called "BTL" and its name. Send one from the <a href="__LIBRARY__" target="_blank" rel="noopener">pattern library</a> with <b>Send to my WLED light</b>, and it is there without a restart.</li>
+    <li>WLED's Speed slider is the pattern's clock. The other sliders and switches are the pattern's own settings.</li>
+    <li>A page on the light for its patterns: <code>http://your-light/btl</code>.</li>
+  </ul>
+</section>
+
+<section class="install">
+  <esp-web-install-button manifest="manifest.json">
+    <button slot="activate">Install on a new board</button>
+    <span slot="unsupported">Your browser can't install from a web page. Use <b>Chrome</b> or <b>Edge</b> on a computer.</span>
+    <span slot="not-allowed">This page has to be opened over https.</span>
+  </esp-web-install-button>
+  <p class="sub">For an <b>ESP32-C3</b> board with 4 MB of memory (a C3 SuperMini, a XIAO ESP32C3 and others). Other boards aren't built yet. If you need one, <a href="https://github.com/BTLtech1/BTL-Patterns/issues/new" target="_blank" rel="noopener">open a ticket on GitHub</a> and I'll try to add it.</p>
+</section>
+
+<h2>A light that already runs WLED</h2>
+<p>If your ESP32-C3 light already runs WLED __WLED_MAJOR__, update it over Wi-Fi and keep your settings:</p>
+<ol>
+  <li>Download <a href="firmware/__OTA__" download><b>__OTA__</b></a>.</li>
+  <li>On your light's page: <b>Config</b>, then <b>Security &amp; Updates</b>, then <b>Manual OTA Update</b>.</li>
+  <li>Choose the file and press <b>Update!</b> The light restarts by itself after about a minute.</li>
+</ol>
+<p class="sub">On an older WLED, update to WLED __WLED_MAJOR__ first, or install over USB with the button above. To go back to plain WLED, do the same with WLED's own file.</p>
+
+<h2>A new board, over USB</h2>
+<ol>
+  <li>Plug the board into your computer with a USB <b>data</b> cable (charge-only cables won't work).</li>
+  <li>Click <b>Install on a new board</b>, pick the port that appears (often "USB JTAG/serial"), then <b>Install</b>.</li>
+  <li>It asks whether to <b>erase the device</b> first. For a new board, or one that had something else on it, leave <b>Erase</b> ticked. Erasing removes everything on the board, WLED settings included.</li>
+  <li>When it finishes, it asks for your <b>Wi-Fi</b>. If it doesn't ask, join the Wi-Fi network called <b>WLED-AP</b> (password <code>wled1234</code>) from your phone and set your Wi-Fi there.</li>
+  <li>Open the light's page and set up your LEDs under <b>Config</b>, then <b>LED Preferences</b>, as with any WLED.</li>
+</ol>
+<p class="sub">Stuck on "Connecting"? Hold the board's <b>BOOT</b> button, press <b>RESET</b> while still holding BOOT, let go of both, and try again.</p>
+
+<h2>Adding patterns</h2>
+<ol>
+  <li>Open a pattern in the <a href="__LIBRARY__" target="_blank" rel="noopener">BTL pattern library</a> and press <b>Send to my WLED light</b>.</li>
+  <li>Type your light's address (its number, like <code>192.168.1.50</code>). The light's own page opens and asks; press <b>Add it</b>.</li>
+  <li>Reload the light's page: the pattern is in the effect list as "BTL" and its name.</li>
+</ol>
+<p class="sub">No internet where the light is? Take a pattern's board file from the library and add it on <code>http://your-light/btl</code>.</p>
+
+<h2>Good to know</h2>
+<ul>
+  <li>One BTL pattern plays at a time. A second segment asking for one stays dark.</li>
+  <li>If a pattern can't run, the first LED glows dim red and the reason is on WLED's <b>Info</b> page.</li>
+  <li>Patterns are small programs. Only add ones you trust; everything in the library is checked before it is listed.</li>
+  <li>Heavy patterns slow down on long strips. Info shows how long a frame takes.</li>
+</ul>
+
+<p class="sub" style="margin-top:36px">This is WLED, made by the WLED project and its contributors, with BTL's add-on built in. It is not made or supported by the WLED project. WLED and the add-on are under the EUPL 1.2 licence: <a href="https://github.com/wled/WLED/tree/__WLED_TAG__">WLED's source</a>, <a href="https://github.com/BTLtech1/BTL-Patterns/tree/main/wled">the add-on's source</a>.</p>
+</main></body></html>

@@ -1,0 +1,62 @@
+// The light's own page for its BTL patterns: http://<light>/btl
+// It lists the patterns on the light, plays and removes them, takes .btlp files, and (opened by the pattern
+// library's "Send to my WLED light" button as /btl#add/p/<id>) fetches a pattern from the library.
+// The library is https and the light is http, so the library can't talk to the light itself: this page loads
+// the library's player in a hidden frame, asks it for the pattern's board file, and stores it.
+#pragma once
+static const char BTL_PAGE[] PROGMEM = R"BTLPAGE(<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BTL patterns</title>
+<style>body{font:16px/1.45 system-ui,sans-serif;background:#111;color:#eee;max-width:560px;margin:0 auto;padding:18px}h1{font-size:22px;margin:0 0 10px}
+button{font:inherit;background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:8px;padding:7px 12px;cursor:pointer}button.m{background:#e8a33d;color:#111;border-color:#e8a33d}button:disabled{opacity:.5}
+ul{list-style:none;padding:0}li{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #2a2a2a}li span{flex:1}
+#msg{min-height:1.5em;color:#e8a33d}#ask{border:1px solid #e8a33d;border-radius:10px;padding:12px;margin:10px 0}.q{color:#999;font-size:14px}a{color:#e8a33d}</style>
+<h1>BTL patterns on this light</h1>
+<div id="ask" hidden><div id="askt"></div><p><button class="m" id="yes">Add it</button> <button id="no">No</button></p></div>
+<div id="msg" role="status"></div>
+<ul id="l"></ul>
+<p><button id="fb">Add a pattern file</button><input id="f" type="file" accept=".btlp" multiple hidden></p>
+<p class="q">Each pattern shows in the light's effect list as "BTL" and its name. Reload the light's own page to see new ones. Speed is the pattern's clock; the other sliders are the pattern's settings.</p>
+<p class="q">More patterns: <a id="lib" target="_blank" rel="noopener">the BTL pattern library</a> (press "Send to my WLED light" on a pattern).</p>
+<p><a href="/">Back to the light's controls</a></p>
+<script>
+const LIB="https://btltech1.github.io/btl-macropad/patterns/",ORIGIN=new URL(LIB).origin,$=i=>document.getElementById(i);
+let gen=-1,frame=null,route="",agreed=false,max=8;
+$("lib").href=LIB;
+const say=t=>{$("msg").textContent=t};
+const locked="This light is locked with a PIN. Unlock it on the light's own page, then try again.";
+function btn(t,f,m){const b=document.createElement("button");b.textContent=t;b.onclick=f;if(m)b.className="m";return b}
+async function list(){const d=await(await fetch("/btl/list",{cache:"no-store"})).json();gen=d.gen;max=d.max;const l=$("l");l.textContent="";
+  for(const it of d.items){const li=document.createElement("li"),s=document.createElement("span");s.textContent=it.name;li.append(s,btn("Play",()=>play(it)),btn("Remove",()=>del(it)));l.append(li)}
+  if(!d.items.length){const li=document.createElement("li");li.className="q";li.textContent="None yet.";l.append(li)}
+  if(d.extra)say(d.extra+" more pattern file"+(d.extra>1?"s are":" is")+" on the light, but it lists "+d.max+" at most. Remove one to make room.");
+  return d}
+async function play(it){await fetch("/json/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({on:true,seg:{fx:it.fx,fxdef:true}})});say("Playing "+it.name+".")}
+async function settle(g){await fetch("/btl/rescan",{method:"POST"});let d;for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,250));d=await list();if(d.gen!=g)break}return d}
+async function del(it){if(!confirm("Remove "+it.name+" from this light?"))return;const g=gen,r=await fetch("/btl/delete?file="+encodeURIComponent(it.file),{method:"POST"});
+  if(!r.ok){say(r.status==401?locked:"Couldn't remove it.");return}await settle(g);say("Removed "+it.name+".")}
+function fileName(s){return String(s).toLowerCase().replace(/\.btlp$/,"").replace(/[^a-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,29)||"pattern"}
+async function put(name,bytes,title){
+  if(bytes.length<16||bytes.length>24576||String.fromCharCode(bytes[0],bytes[1],bytes[2],bytes[3])!="BTLP"){say(title+" isn't a board pattern file.");return false}
+  say("Sending "+title+"…");const g=gen,fd=new FormData();fd.append("data",new Blob([bytes]),"/"+name);
+  let r;try{r=await fetch("/upload",{method:"POST",body:fd})}catch(e){say("Couldn't reach the light.");return false}
+  if(!r.ok){say(r.status==401?locked:"The light didn't take it ("+r.status+").");return false}
+  const d=await settle(g),it=d.items.find(x=>x.file==name);
+  if(!it){say(title+" was sent, but the light lists "+d.max+" patterns at most. Remove one and send it again.");return false}
+  say(it.name+" is on the light. It's in the effect list as BTL "+it.name+".");
+  const m=$("msg");m.append(" ",btn("Play it now",()=>play(it),true));return true}
+$("fb").onclick=()=>$("f").click();
+$("f").onchange=async e=>{for(const f of e.target.files)await put(fileName(f.name)+".btlp",new Uint8Array(await f.arrayBuffer()),f.name);e.target.value=""};
+// ---- a pattern sent from the library: /btl#add/p/<id> (or /s/<shared>), "&ok" when flashing was already agreed
+function ask(text,yes,go){$("askt").textContent=text;$("yes").textContent=yes;$("ask").hidden=false;$("yes").onclick=()=>{$("ask").hidden=true;go()};$("no").onclick=()=>{$("ask").hidden=true;say("")}}
+function fetchPattern(){say("Getting the pattern from the library…");
+  if(frame)frame.remove();frame=document.createElement("iframe");frame.hidden=true;frame.src=LIB+"player.html";document.body.append(frame);
+  setTimeout(()=>{if(frame&&$("msg").textContent.startsWith("Getting"))say("Couldn't reach the pattern library. Is this device online?")},20000)}
+addEventListener("message",async e=>{if(!frame||e.source!==frame.contentWindow||e.origin!==ORIGIN)return;const m=e.data||{};if(!m.btlfx)return;
+  if(m.type=="hello")frame.contentWindow.postMessage({btlfx:1,type:"compile",route,ok:agreed},ORIGIN);
+  else if(m.type=="asksave")ask("⚠ "+String(m.name||"This pattern").slice(0,48)+" contains flashing (faster than 3 a second), which can trigger seizures in people with photosensitive epilepsy. Add it to this light anyway?","Add it anyway",()=>{agreed=true;fetchPattern()});
+  else if(m.type=="compiled"){const bytes=new Uint8Array(m.file.buffer||m.file);frame.remove();frame=null;await put(fileName(m.id)+".btlp",bytes,String(m.name||m.id).slice(0,48))}
+  else if(m.type=="error"){frame.remove();frame=null;say(String(m.why||"The library couldn't make it.").slice(0,200))}});
+function fromHash(){const m=/^#add(\/[ps]\/[^&]{1,6000})(&ok)?$/.exec(location.hash);if(!m)return;route=m[1];agreed=!!m[2];history.replaceState(null,"",location.pathname);
+  ask("Add this pattern from the BTL pattern library to this light?","Add it",fetchPattern)}
+addEventListener("hashchange",fromHash);
+list().then(fromHash,()=>say("Couldn't read the light's list."));
+</script></html>)BTLPAGE";

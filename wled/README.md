@@ -4,20 +4,31 @@ An add-on (a WLED "usermod") that plays BTL patterns on a light running [WLED](h
 Each pattern file on the light shows up in WLED's effect list as **BTL name**, next to WLED's own effects,
 and works with everything WLED already does: presets, playlists, schedules, segments, brightness, the app.
 
+Install page (a ready-made build for ESP32-C3): https://btltech1.github.io/BTL-Patterns/
+
 Status: **running on a real light** (ESP32-C3, 100 LEDs, WLED 16.0.1, December 2026). ESP32-C3 only so far.
 
 ## How it works
 
 - WLED's effects are built into its firmware, so new ones normally mean a new firmware. This add-on is built in
-  once, and after that patterns are just small files (`.btlp`, about 0.3 to 6 KB each) sent over Wi-Fi.
+  once, and after that patterns are just small files (`.btlp`, about 0.4 to 6 KB each) sent over Wi-Fi.
 - The files are the same board files the BTL Macropad stores: the website's **Download for a board** button
   makes them, or `node tools/btlp.mjs pattern.btlfx`. The rules for patterns that can run on a board are in
   [docs/BOARDS.md](../docs/BOARDS.md).
-- Put files on the light with WLED's own file page (`http://<light>/edit`) or
-  `curl -F "data=@aurora.btlp;filename=/aurora.btlp" http://<light>/upload`, then restart the light:
-  the list of effects is made when it starts. Up to 8 patterns are listed.
+- **Adding patterns, no restart needed:**
+  - the library's **Send to my WLED light** button opens the light's own page (`http://<light>/btl#add/p/<id>`),
+    which asks, fetches the pattern from the library and stores it;
+  - or pick `.btlp` files on `http://<light>/btl`;
+  - or use WLED's file page (`/edit`): the add-on looks for changed files every 5 seconds.
+  WLED's own page reads the effect list when it loads, so reload it to see a new pattern.
+- Up to 8 patterns are listed. WLED only lets effects be added while it starts, so the add-on adds 8 slots
+  then (hidden while empty) and fills them from the files. Which file sits in which slot is kept in
+  `/btl.json` on the light, so presets keep pointing at the same pattern after a restart.
 - **Speed** is the pattern's clock: the middle is the pattern's own speed, 0 holds it still, full is double.
-- The pattern's other settings run at their defaults for now.
+- **The other sliders are the pattern's settings**, in the pattern's order: its first four sliders and
+  choices go on Intensity, Custom 1, Custom 2 and Custom 3, its first three switches on the three checkboxes.
+  They are labelled with the pattern's own words and start at its defaults. Settings beyond those stay at
+  their defaults.
 - With WLED's sound add-on (audioreactive) and a microphone, patterns that listen to music get it.
 - A 2D matrix segment gets the library's matrix layout; anything else is a strip.
 - One BTL pattern runs at a time. A second segment asking for one stays dark.
@@ -25,6 +36,19 @@ Status: **running on a real light** (ESP32-C3, 100 LEDs, WLED 16.0.1, December 2
   ("BTL problem"). Info also shows how long a frame takes and how much memory the pattern uses.
 - The player's memory (up to 48 KB, always leaving 40 KB for WLED) is taken when a BTL effect starts and
   given back 5 seconds after another effect takes over.
+
+## The light's page and its addresses
+
+| Address | What it does |
+| --- | --- |
+| `GET /btl` | The page: list, Play, Remove, add files, and `#add/p/<id>` or `#add/s/<shared>` from the library |
+| `GET /btl/list` | `{"gen", "max", "extra", "items": [{"fx", "name", "file"}]}` (`fx` is WLED's effect number) |
+| `POST /btl/rescan` | Look at the files now (the page calls it after an upload) |
+| `POST /btl/delete?file=name.btlp` | Remove a pattern (refused while WLED's PIN lock is on) |
+
+Uploads go through WLED's own `/upload`. The library is https and a light is http, so the library can't talk to
+a light: the light's page loads the library's player (`player.html`) in a hidden frame and asks it for the
+board file, the same way the BTL Macropad's page does.
 
 ## Building it
 
@@ -34,22 +58,32 @@ wled/install.sh WLED            # copies the add-on and the player in, and a pla
 cd WLED && npm ci && pio run -e btl_c3
 ```
 
-Size on an ESP32-C3 (WLED 16.0.1 with audioreactive): 1,297,712 bytes with the add-on, 1,270,224 without
-(27 KB more), in a 1,572,864-byte slot.
+`.github/workflows/wled.yml` does this on every change and publishes the install page from `wled/web/`.
+`wled/VERSION` is the add-on's version (also `BTL_ADDON_VERSION` in the code); `wled/WLED_TAG` is the WLED it
+is built on.
+
+Size on an ESP32-C3 (WLED 16.0.1 with audioreactive): about 1,311,000 bytes with the add-on, 1,270,224 without
+(40 KB more), in a 1,572,864-byte slot.
 
 ## Testing without a light
 
 `wled/host/` holds a stand-in for the few parts of WLED the add-on touches, so the add-on's real code runs on a
-computer: files found and named, frames on a strip and a matrix, a broken file, too little memory, Speed at 0,
-memory given back. It is part of `node --test tests/btlfx.test.mjs`.
+computer: files arriving and leaving while it runs, names and slider labels, frames on a strip and a matrix,
+sliders changing settings, a broken file, too little memory, Speed at 0, memory given back. It is part of
+`node --test tests/btlfx.test.mjs`.
 
 ## Things learned (for anyone making a WLED add-on)
 
 - WLED defines one-letter macros `R( G( B( W(`. Any code included after `wled.h` must not have functions
   with those names (the player's `G()` had to be renamed).
-- An effect's name line is `Name@sliders;colours;palette;flags`. `@ , ;` in a name break it.
-- WLED keeps the pointer to the name line: it must stay in memory for good.
-- Effects can only be added while WLED starts, and the web page remembers the list, so a new file needs a restart.
+- An effect's name line is `Name@sliders;colours;palette;flags;defaults`. `@ , ;` in a name break it.
+  Sliders are, in order: speed, intensity, custom 1, custom 2, custom 3 (0 to 31), then three checkboxes.
+- WLED keeps the pointer to the name line: it must stay in memory for good. That also means the text can be
+  changed later, which is how slots get their names without a restart.
+- Effects can only be added while WLED starts. An effect called `RSVD` is hidden from the list.
+- Web requests run beside the lights. A request handler should only leave a note; `loop()` does the work.
+- Don't keep pointers into a file buffer you are about to free (the player kept its names table there:
+  found by the address checker in the host test, not on the light).
 - Check the real size of the `.bin` against the app slot; the "Flash: 82%" line is not the whole story.
 
 Licence: the add-on is built into WLED, which is EUPL 1.2.

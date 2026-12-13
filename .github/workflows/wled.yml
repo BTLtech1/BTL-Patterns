@@ -1,0 +1,82 @@
+name: BTL build of WLED
+
+# Builds WLED with the BTL add-on (wled/) and publishes the install page (GitHub Pages).
+# Runs when the add-on, the player or the install page change on main, or by hand.
+on:
+  push:
+    branches: [main]
+    paths: ["wled/**", "board/btlvm.h", ".github/workflows/wled.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wled-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'BTLtech1/BTL-Patterns'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Versions
+        run: |
+          echo "BTL_VERSION=$(tr -d ' \n' < wled/VERSION)" >> "$GITHUB_ENV"
+          echo "WLED_TAG=$(tr -d ' \n' < wled/WLED_TAG)" >> "$GITHUB_ENV"
+      - name: Get WLED
+        run: git clone -q --depth 1 --branch "$WLED_TAG" https://github.com/wled/WLED "$RUNNER_TEMP/WLED"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ env.WLED_TAG }}-c3
+      - name: Put the add-on in and build (ESP32-C3)
+        run: |
+          pip install -q platformio
+          bash wled/install.sh "$RUNNER_TEMP/WLED"
+          cd "$RUNNER_TEMP/WLED"
+          npm ci --silent
+          pio run -e btl_c3
+      - name: Check it fits and collect the files
+        run: |
+          B="$RUNNER_TEMP/WLED/.pio/build/btl_c3"
+          OTA="WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-C3.bin"
+          SIZE=$(stat -c %s "$B/firmware.bin")
+          SLOT=1572864    # the app slot in WLED's 4 MB layout (tools/WLED_ESP32_4MB_1MB_FS.csv)
+          echo "firmware: $SIZE bytes of $SLOT"
+          if [ "$SIZE" -gt $((SLOT - 16384)) ]; then echo "::error::The firmware ($SIZE bytes) doesn't fit the app slot ($SLOT) with 16 KB to spare"; exit 1; fi
+          grep -q "BTL patterns" "$B/firmware.bin" || { echo "::error::The BTL add-on isn't in the firmware"; exit 1; }
+          mkdir -p out/firmware
+          cp "$B/firmware.bin" "out/firmware/$OTA"
+          cp "$B/bootloader.bin" out/firmware/bootloader-c3.bin
+          cp "$B/partitions.bin" out/firmware/partitions-c3.bin
+          cp ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin out/firmware/boot_app0.bin
+          cp wled/web/index.html wled/web/manifest.json out/
+          MAJOR="${WLED_TAG#v}"; MAJOR="${MAJOR%%.*}"
+          sed -i "s|__VERSION__|$BTL_VERSION|g; s|__OTA__|$OTA|g; s|__WLED_TAG__|$WLED_TAG|g; s|__WLED_MAJOR__|$MAJOR|g; s|__WLED__|${WLED_TAG#v}|g; s|__LIBRARY__|https://btltech1.github.io/btl-macropad/patterns/|g" out/index.html out/manifest.json
+          if grep -n "__[A-Z_]*__" out/index.html out/manifest.json; then echo "::error::A placeholder was left in the page"; exit 1; fi
+          ls -l out out/firmware
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -283,18 +283,33 @@ function wledJson() {
   if (r.status !== 0) { rmSync(path.join(d, want), { force: true }); return null; }
   return d;
 }
-test("WLED add-on: files become effects, play on a strip and a matrix, and failures are safe", { skip: spawnSync("g++", ["--version"]).status !== 0 && "needs g++" }, (t) => {
+test("WLED add-on: files become effects without a restart, sliders are the pattern's settings, and failures are safe", { skip: spawnSync("g++", ["--version"]).status !== 0 && "needs g++" }, (t) => {
   const json = wledJson();
   if (!json) return t.skip("couldn't get WLED's ArduinoJson header");
   const dir = mkdtempSync(path.join(os.tmpdir(), "btl-wled-"));
-  const made = spawnSync("node", [path.join(root, "tools/btlp.mjs"), "--out=" + dir, ...["aurora", "candle", "fireflies", "beat-pulse", "btl-tetris", "btl-hourglass"].map(n => path.join(root, "site/library", n + ".btlfx"))], { encoding: "utf8" });
+  const src = path.join(dir, "src"), files = path.join(dir, "fs"); mkdirSync(files);
+  const made = spawnSync("node", [path.join(root, "tools/btlp.mjs"), "--out=" + src], { encoding: "utf8" });
   assert.equal(made.status, 0, made.stdout);
   const exe = path.join(dir, "wledtest");
   const cc = spawnSync("g++", ["-std=c++17", "-g", "-O1", "-fsanitize=address,undefined", "-I" + path.join(root, "wled/host"), "-I" + path.join(root, "board"), "-I" + json, "-o", exe, path.join(root, "wled/host/test.cpp")], { encoding: "utf8" });
   assert.equal(cc.status, 0, cc.stderr);
-  const files = path.join(dir, "fs"); mkdirSync(files);
-  for (const f of readdirSync(dir)) if (f.endsWith(".btlp")) writeFileSync(path.join(files, f), readFileSync(path.join(dir, f)));
-  const run = spawnSync(exe, [files], { encoding: "utf8" });
+  const run = spawnSync(exe, [files, src], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(run.stdout, /all good/);
+});
+test("WLED add-on: the light's page is valid and board files carry the settings", async () => {
+  const page = readFileSync(path.join(root, "wled/btl_patterns/btl_page.h"), "utf8");
+  const js = /<script>([\s\S]*?)<\/script>/.exec(page)[1];
+  assert.doesNotThrow(() => new vm.Script(js), "the page's script parses");
+  assert.ok(!page.includes(')BTLPAGE"', page.indexOf("<script>")) || page.indexOf(')BTLPAGE"') > page.indexOf("</script>"), "the page text ends after the script");
+  const ver = readFileSync(path.join(root, "wled/VERSION"), "utf8").trim();
+  assert.ok(readFileSync(path.join(root, "wled/btl_patterns/btl_patterns.cpp"), "utf8").includes('#define BTL_ADDON_VERSION "' + ver + '"'), "the add-on's version matches wled/VERSION");
+  const { boardFile, unpackBoard } = await import("../site/board/btlc.mjs");
+  const p = BT.parse(lib("btl-hourglass.btlfx"));
+  const f = boardFile(p.body, p.headerLines, p.meta, BT.defaultParams(p.meta), false);
+  const m = unpackBoard(f.file).meta;
+  assert.deepEqual(m.ui[0], ["interval", "Time between drips", "r", 0.1, 3, 0.1]);
+  assert.deepEqual(m.ui.find(u => u[0] === "colors").slice(2), ["c", 6]);
+  assert.deepEqual(m.ui.find(u => u[0] === "flip").slice(2), ["t"]);
+  assert.ok(Object.keys(m.params).every(k => m.ui.some(u => u[0] === k)), "every setting is in the list");
 });

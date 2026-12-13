@@ -93,6 +93,7 @@ class Vm {
     p += 4u * nConst;
     nSym = rd16(p); symP = p;
     for (uint32_t i = 0; i < nSym; i++) { if (!has(1) || !has(1u + *p)) return fail("Board code is cut short"); p += 1 + *p; }
+    const uint32_t symBytes = (uint32_t)(p - symP);
     if (!has(4)) return fail("Board code is cut short");
     nGlobals = rd16(p);
     nFns = rd16(p);
@@ -105,9 +106,11 @@ class Vm {
     if (!codeLen || !has(codeLen) || codeLen > 0xFFFF) return fail("Board code is cut short");
     for (uint32_t i = 0; i < nFns; i++) if (fns[i].offset >= codeLen || (i && fns[i].offset <= fns[i - 1].offset)) return fail("Bad function table");
     for (int i = 0; i < 4; i++) if (entry[i] != 0xFFFF && entry[i] >= nFns) return fail("Bad function table");
-    // constants and code go into RAM: faster than flash, and the code keeps field-position notes
-    uint32_t ko = allocCells(nConst ? nConst : 1), co = allocCells((codeLen + 3) / 4);
-    if (!ko || !co) return false;
+    // constants and code go into RAM: faster than flash, and the code keeps field-position notes.
+    // The names go too, so nothing points into the caller's file after load() (it can be freed).
+    uint32_t ko = allocCells(nConst ? nConst : 1), co = allocCells((codeLen + 3) / 4), so = allocCells(symBytes / 4 + 1);
+    if (!ko || !co || !so) return false;
+    memcpy(heap + so, symP, symBytes); symP = reinterpret_cast<const uint8_t*>(heap + so);
     memcpy(heap + ko, constP, 4u * nConst); konsts = heap + ko;
     memcpy(heap + co, p, codeLen); code = reinterpret_cast<uint8_t*>(heap + co);
     uint32_t tmpWords = (3 * codeLen + 8) / 4;                 // scratch for the check, given back after

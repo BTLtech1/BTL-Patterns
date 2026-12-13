@@ -1,33 +1,68 @@
 // BTL Patterns for WLED: plays .btlp pattern files (from the BTL Patterns library) as WLED effects.
 //
-// Put .btlp files on the light (WLED's own file upload: http://<light>/edit, or POST /upload) and restart it:
-// each file shows up in the effect list as "BTL <name>" (up to BTL_MAX_PATTERNS of them). The Speed slider is the pattern's clock
-// (middle = normal speed). One BTL pattern runs at a time; a second segment asking for one stays dark.
+// Every .btlp file on the light is an effect called "BTL <name>" (up to BTL_SLOTS of them). Files can be
+// added and removed while the light runs: from the light's own page at http://<light>/btl, from the pattern
+// library's "Send to my WLED light" button (which opens that page), or with WLED's file page (/edit).
+//
+//   Speed          the pattern's clock (middle = its own speed, 0 = hold still, full = double)
+//   other sliders  the pattern's own settings, in its order: up to four sliders or choices, three switches
+//
+// One BTL pattern runs at a time; a second segment asking for one stays dark. If a pattern can't run, the
+// first LED glows dim red and the reason is on WLED's Info page.
 //
 // Licence: EUPL 1.2, like WLED. btlvm.h is the player, shared with the BTL Macropad.
 #include "wled.h"
 #include "btlvm.h"
 #include <new>
-
-#ifndef BTL_MAX_PATTERNS
-#define BTL_MAX_PATTERNS 8          // effects added to the list (files beyond this are ignored)
+#ifndef BTL_HOST_TEST
+#include "btl_page.h"
 #endif
+
+#define BTL_ADDON_VERSION "0.2.0"   // keep in step with wled/VERSION
+#define BTL_SLOTS      8            // effects kept in WLED's list (more files than this are not listed)
 #define BTL_MAX_FILE   24576        // biggest .btlp read
+#define BTL_MAX_META   4000         // biggest header (name and settings) in a .btlp
 #define BTL_KEEP_FREE  40960        // memory left for WLED itself when the player's memory is taken
 #define BTL_ARENA_MAX  49152
 #define BTL_ARENA_MIN  16384
+#define BTL_CTLS       7            // ix, c1, c2, c3 (sliders) and o1, o2, o3 (switches)
+#define BTL_MAP_FILE   "/btl.json"  // which file sits in which slot, so presets keep pointing at the same pattern
 
 namespace {
 
-struct Slot { char file[36]; char label[48]; };   // label is the effect's name line, kept for WLED
-Slot     slots[BTL_MAX_PATTERNS];
-int      slotCount = 0;
+// One of a pattern's settings, tied to one of WLED's controls.
+struct Ctl {
+  char id[25];
+  char type;              // 'r' slider, 'c' choice, 't' switch
+  uint8_t where;          // 0 ix, 1 c1, 2 c2, 3 c3, 4 o1, 5 o2, 6 o3
+  uint8_t n;              // choice: how many options
+  float mn, mx, step, def;
+  int16_t defPos, lastPos;
+};
+struct Slot {
+  char file[36];          // "/name.btlp", or empty
+  char label[256];        // WLED's effect line; WLED keeps a pointer to it, so it lives here for good
+  uint32_t sig;           // size and time of the file when it was read
+  uint8_t fx;             // WLED's effect number for this slot
+  bool used;
+};
+Slot     slots[BTL_SLOTS];
+bool     mapRead = false;
+uint32_t dirSig = 0;                // all the .btlp files together: changes when one is added, removed or replaced
+uint32_t scanGen = 0;               // counts scans (the page waits for it to move)
+int      extraFiles = 0;            // .btlp files that found no free slot
+uint32_t lastScanMs = 0;
+volatile bool wantScan = false;     // asked for by the page (web requests run beside the lights, so they only leave notes)
+char     wantDelete[36] = "";
+char     listJson[1024] = "{\"gen\":0,\"max\":8,\"extra\":0,\"items\":[]}";
 
 btl::Vm*  vm = nullptr;
 uint32_t* arena = nullptr;
 uint32_t  arenaBytes = 0;
 int       curSlot = -1, curSeg = -1, curLen = 0, curW = 0, curH = 0;
 bool      curOk = false;
+Ctl       ctl[BTL_CTLS];
+int       ctlCount = 0;
 uint32_t  lastMs = 0;               // strip.now of the frame before
 uint32_t  lastUsedMs = 0;           // millis() of the last frame drawn (who owns the player)
 float     clockT = 0;
@@ -37,10 +72,64 @@ char      lastErr[80] = "";
 void freePlayer() {
   if (vm) { delete vm; vm = nullptr; }
   if (arena) { free(arena); arena = nullptr; }
-  arenaBytes = 0; curSlot = -1; curSeg = -1; curOk = false;
+  arenaBytes = 0; curSlot = -1; curSeg = -1; curOk = false; ctlCount = 0;
 }
 void setErr(const char* e) { strlcpy(lastErr, e ? e : "The pattern stopped", sizeof(lastErr)); }
 
+// ---------------------------------------------------------------- a pattern's settings on WLED's controls
+int posMax(uint8_t where) { return where == 3 ? 31 : where < 3 ? 255 : 1; }
+int clampI(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+int defPosOf(const Ctl& c) {
+  int pm = posMax(c.where);
+  if (c.type == 't') return c.def != 0 ? 1 : 0;
+  if (c.type == 'c') return clampI((int)(((int)c.def + 0.5f) * (pm + 1) / (c.n ? c.n : 1)), 0, pm);
+  return c.mx > c.mn ? clampI((int)((c.def - c.mn) / (c.mx - c.mn) * pm + 0.5f), 0, pm) : 0;
+}
+float valueOf(const Ctl& c, int pos) {
+  if (pos == c.defPos) return c.def;                        // untouched: exactly the pattern's own default
+  int pm = posMax(c.where);
+  if (c.type == 't') return pos ? 1 : 0;
+  if (c.type == 'c') return (float)clampI(pos * c.n / (pm + 1), 0, c.n ? c.n - 1 : 0);
+  float v = c.mn + (float)pos / pm * (c.mx - c.mn);
+  if (c.step > 0) v = c.mn + roundf((v - c.mn) / c.step) * c.step;
+  return v < c.mn ? c.mn : v > c.mx ? c.mx : v;
+}
+// The settings in a .btlp header, each given the next free control of its kind. labels[] point into `meta`.
+int readCtls(JsonDocument& meta, Ctl* out, const char** labels) {
+  int n = 0, sliders = 0, switches = 0;
+  JsonObject defs = meta["params"].as<JsonObject>();
+  for (JsonVariant v : meta["ui"].as<JsonArray>()) {
+    JsonArray a = v.as<JsonArray>();
+    const char* id = a[0] | ""; const char* type = a[2] | "";
+    if (!id[0] || !type[0] || n >= BTL_CTLS) continue;
+    Ctl c; memset(&c, 0, sizeof(c));
+    strlcpy(c.id, id, sizeof(c.id));
+    c.type = type[0];
+    if (c.type == 't') { if (switches >= 3) continue; c.where = 4 + switches++; }
+    else if (c.type == 'r' || c.type == 'c') { if (sliders >= 4) continue; c.where = sliders++; }
+    else continue;
+    if (c.type == 'c') { int k = a[3] | 2; c.n = (uint8_t)clampI(k, 1, 64); c.mn = 0; c.mx = c.n - 1; }
+    if (c.type == 'r') { c.mn = a[3] | 0.0f; c.mx = a[4] | 1.0f; c.step = a[5] | 0.0f; }
+    c.def = defs[id] | (c.type == 'r' ? (c.mn + c.mx) / 2 : 0.0f);
+    c.defPos = (int16_t)defPosOf(c); c.lastPos = -1;
+    if (labels) labels[n] = a[1] | id;
+    out[n++] = c;
+  }
+  return n;
+}
+int ctlPos(const Ctl& c) {
+  switch (c.where) {
+    case 0: return SEGMENT.intensity;
+    case 1: return SEGMENT.custom1;
+    case 2: return SEGMENT.custom2;
+    case 3: return SEGMENT.custom3;
+    case 4: return SEGMENT.check1 ? 1 : 0;
+    case 5: return SEGMENT.check2 ? 1 : 0;
+    default: return SEGMENT.check3 ? 1 : 0;
+  }
+}
+
+// ---------------------------------------------------------------- the files on the light
 // Where the board code starts in a .btlp file (0 = not one); fills meta.
 size_t readMeta(const uint8_t* buf, size_t len, JsonDocument& meta) {
   if (len < 16 || memcmp(buf, "BTLP", 4) != 0 || buf[4] != 1) return 0;
@@ -48,21 +137,180 @@ size_t readMeta(const uint8_t* buf, size_t len, JsonDocument& meta) {
   if (7 + n >= len || deserializeJson(meta, (const char*)buf + 7, n)) return 0;
   return 7 + n;
 }
+void emptySlot(Slot& s) { s.file[0] = 0; s.used = false; s.sig = 0; strcpy(s.label, "RSVD"); }   // WLED hides effects called RSVD
 
+// WLED's effect line for a slot: name, the sliders' labels, and where the sliders start.
+//   "BTL Aurora@!,Violet,,,,Stars;;;12;sx=128,ix=128,o1=1"
+bool makeLabel(Slot& s, const char* path, const char* fileName) {
+  File f = WLED_FS.open(path, "r");
+  if (!f) return false;
+  uint8_t head[7];
+  if (f.read(head, 7) != 7 || memcmp(head, "BTLP", 4) != 0 || head[4] != 1) { f.close(); return false; }
+  size_t n = head[5] | (head[6] << 8);
+  if (n == 0 || n > BTL_MAX_META) { f.close(); return false; }
+  char* js = (char*)malloc(n);
+  bool ok = js && f.read((uint8_t*)js, n) == (int)n;
+  f.close();
+  if (ok) {
+    DynamicJsonDocument meta(6144);
+    ok = !deserializeJson(meta, (const char*)js, n);
+    if (ok) {
+      char title[29];
+      const char* t = meta["name"] | "";
+      if (t[0]) strlcpy(title, t, sizeof(title));
+      else { size_t nl = strlen(fileName); snprintf(title, sizeof(title), "%.*s", (int)(nl > 5 ? nl - 5 : nl), fileName); }
+      for (char* c = title; *c; c++) if (*c == '@' || *c == ',' || *c == ';' || *c == '"' || *c == '\\' || (uint8_t)*c < 32) *c = ' ';
+      const char* shown = strncmp(title, "BTL ", 4) == 0 ? title + 4 : title;     // "BTL Tetris" is listed once, not "BTL BTL Tetris"
+      Ctl cs[BTL_CTLS]; const char* labels[BTL_CTLS];
+      int k = readCtls(meta, cs, labels);
+      char names[BTL_CTLS][21]; memset(names, 0, sizeof(names));
+      char defs[72] = ""; size_t dl = 0;
+      static const char* const KEY[BTL_CTLS] = {"ix", "c1", "c2", "c3", "o1", "o2", "o3"};
+      for (int i = 0; i < k; i++) {
+        char* d = names[cs[i].where];
+        strlcpy(d, labels[i], 21);
+        char* par = strstr(d, " (");                                  // "Wind (how much it wavers)" -> "Wind": WLED's labels are short
+        if (par && par != d) *par = 0;
+        for (char* c = d; *c; c++) if (*c == '@' || *c == ',' || *c == ';' || *c == '"' || *c == '\\' || (uint8_t)*c < 32) *c = ' ';
+        dl += snprintf(defs + dl, sizeof(defs) - dl, ",%s=%d", KEY[cs[i].where], (int)cs[i].defPos);
+        if (dl >= sizeof(defs)) dl = sizeof(defs) - 1;
+      }
+      snprintf(s.label, sizeof(s.label), "BTL %s@!,%s,%s,%s,%s,%s,%s,%s;;;12;sx=128%s", shown,
+               names[0], names[1], names[2], names[3], names[4], names[5], names[6], defs);
+    }
+  }
+  free(js);
+  return ok;
+}
+
+bool isBoardFile(const char* path) {
+  File f = WLED_FS.open(path, "r");
+  if (!f) return false;
+  uint8_t head[5];
+  bool ok = f.read(head, 5) == 5 && memcmp(head, "BTLP", 4) == 0 && head[4] == 1;
+  f.close();
+  return ok;
+}
+void readMap() {
+  mapRead = true;
+  File f = WLED_FS.open(BTL_MAP_FILE, "r");
+  if (!f) return;
+  DynamicJsonDocument d(1024);
+  if (!deserializeJson(d, f)) {
+    int i = 0;
+    for (JsonVariant v : d["slots"].as<JsonArray>()) {
+      if (i >= BTL_SLOTS) break;
+      const char* nm = v | "";
+      if (nm[0] && strlen(nm) < sizeof(slots[i].file) - 1) snprintf(slots[i].file, sizeof(slots[i].file), "/%s", nm);
+      i++;
+    }
+  }
+  f.close();
+}
+void writeMap() {
+  File f = WLED_FS.open(BTL_MAP_FILE, "w");
+  if (!f) return;
+  DynamicJsonDocument d(1024);
+  JsonArray a = d.createNestedArray("slots");
+  for (int i = 0; i < BTL_SLOTS; i++) a.add(slots[i].file[0] ? slots[i].file + 1 : "");
+  serializeJson(d, f);
+  f.close();
+}
+void makeList() {
+  size_t at = snprintf(listJson, sizeof(listJson), "{\"gen\":%u,\"max\":%d,\"extra\":%d,\"items\":[", (unsigned)scanGen, BTL_SLOTS, extraFiles);
+  bool first = true;
+  for (int i = 0; i < BTL_SLOTS; i++) {
+    if (!slots[i].used || at > sizeof(listJson) - 120) continue;
+    const char* nm = slots[i].label + 4; const char* end = strchr(nm, '@');
+    at += snprintf(listJson + at, sizeof(listJson) - at, "%s{\"fx\":%d,\"name\":\"%.*s\",\"file\":\"%s\"}", first ? "" : ",",
+                   (int)slots[i].fx, (int)(end ? end - nm : 0), nm, slots[i].file + 1);
+    first = false;
+  }
+  snprintf(listJson + at, sizeof(listJson) - at, "]}");
+}
+bool goodName(const char* nm) {       // lower-case letters, digits, . _ - and ends in .btlp
+  size_t nl = strlen(nm);
+  if (nl < 6 || nl > 34 || strcmp(nm + nl - 5, ".btlp") != 0) return false;
+  for (const char* c = nm; *c; c++) if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '_' || *c == '-')) return false;
+  return true;
+}
+
+// Looks at the .btlp files on the light and brings the effect list in line: new files take a free slot,
+// removed ones give theirs up, replaced ones are read again. Cheap when nothing changed.
+void scan(bool force) {
+  if (!mapRead) readMap();
+  struct Found { char name[36]; uint32_t sig; };
+  const int MAXF = BTL_SLOTS + 8;
+  Found* found = (Found*)malloc(sizeof(Found) * MAXF);
+  if (!found) return;
+  int nf = 0; uint32_t all = 2166136261u;
+  File root = WLED_FS.open("/", "r");
+  if (root) {
+    for (File f = root.openNextFile(); f; f = root.openNextFile()) {
+      const char* full = f.name();
+      if (!full || f.isDirectory()) continue;
+      const char* nm = strrchr(full, '/'); nm = nm ? nm + 1 : full;
+      if (!goodName(nm)) continue;
+      uint32_t sig = 2166136261u;
+      for (const char* c = nm; *c; c++) sig = (sig ^ (uint8_t)*c) * 16777619u;
+      sig = (sig ^ (uint32_t)f.size()) * 16777619u;
+      sig = (sig ^ (uint32_t)f.getLastWrite()) * 16777619u;
+      all ^= sig * 2654435761u;
+      if (nf < MAXF) { strlcpy(found[nf].name, nm, sizeof(found[nf].name)); found[nf].sig = sig; nf++; }
+    }
+    root.close();
+  }
+  all ^= (uint32_t)nf;
+  if (!force && all == dirSig) { free(found); return; }
+  dirSig = all;
+
+  bool mapChanged = false;
+  bool* taken = (bool*)calloc(MAXF, 1);
+  if (!taken) { free(found); return; }
+  for (int i = 0; i < BTL_SLOTS; i++) {                      // slots that already have a file
+    Slot& s = slots[i];
+    if (!s.file[0]) continue;
+    int at = -1;
+    for (int k = 0; k < nf; k++) if (strcmp(found[k].name, s.file + 1) == 0) at = k;
+    if (at < 0) { if (curSlot == i) freePlayer(); emptySlot(s); mapChanged = true; continue; }
+    taken[at] = true;
+    if (!s.used || s.sig != found[at].sig) {
+      char path[36]; strlcpy(path, s.file, sizeof(path));
+      if (makeLabel(s, path, found[at].name)) { s.used = true; s.sig = found[at].sig; if (curSlot == i) freePlayer(); }
+      else { if (curSlot == i) freePlayer(); emptySlot(s); mapChanged = true; }
+    }
+  }
+  extraFiles = 0;
+  for (int k = 0; k < nf; k++) {                             // new files
+    if (taken[k]) continue;
+    int freeAt = -1;
+    for (int i = 0; i < BTL_SLOTS && freeAt < 0; i++) if (!slots[i].file[0]) freeAt = i;
+    char path[36]; snprintf(path, sizeof(path), "/%s", found[k].name);
+    if (freeAt < 0) { if (isBoardFile(path)) extraFiles++; continue; }
+    Slot& s = slots[freeAt];
+    if (!makeLabel(s, path, found[k].name)) continue;        // not a board pattern file
+    strlcpy(s.file, path, sizeof(s.file)); s.used = true; s.sig = found[k].sig; mapChanged = true;
+  }
+  free(taken); free(found);
+  if (mapChanged) writeMap();
+  scanGen++;
+  makeList();
+}
+
+// ---------------------------------------------------------------- playing
 bool loadSlot(int slot, int seg, int len, bool is2D, int w, int h) {
   freePlayer();
   lastErr[0] = 0;
   File f = WLED_FS.open(slots[slot].file, "r");
-  if (!f) { setErr("The pattern file is gone"); return false; }
+  if (!f) { setErr("The pattern file is gone"); curSlot = slot; curSeg = seg; curLen = len; curW = w; curH = h; return false; }
   size_t n = f.size();
-  if (n < 16 || n > BTL_MAX_FILE) { f.close(); setErr("The pattern file is damaged"); return false; }
-  uint8_t* buf = (uint8_t*)malloc(n);
-  if (!buf) { f.close(); setErr("Not enough memory"); return false; }
+  uint8_t* buf = (n >= 16 && n <= BTL_MAX_FILE) ? (uint8_t*)malloc(n) : nullptr;
+  if (!buf) { f.close(); setErr(n < 16 || n > BTL_MAX_FILE ? "The pattern file is damaged" : "Not enough memory"); curSlot = slot; curSeg = seg; curLen = len; curW = w; curH = h; return false; }
   f.read(buf, n); f.close();
 
   bool ok = false;
   {
-    DynamicJsonDocument meta(2048);
+    DynamicJsonDocument meta(6144);
     size_t at = readMeta(buf, n, meta);
     if (!at) setErr("Not a board pattern file");
     else {
@@ -94,11 +342,12 @@ bool loadSlot(int slot, int seg, int len, bool is2D, int w, int h) {
         if (ok) for (JsonPair kv : meta["params"].as<JsonObject>()) vm->setParam(kv.key().c_str(), kv.value().as<float>());
         if (ok) ok = vm->start(esp_random());
         if (!ok) setErr(vm->error ? vm->error : "Couldn't start it");
+        else ctlCount = readCtls(meta, ctl, nullptr);
       }
     }
   }
   free(buf);
-  if (!ok) { if (vm) { delete vm; vm = nullptr; } if (arena) { free(arena); arena = nullptr; } arenaBytes = 0; }
+  if (!ok) { if (vm) { delete vm; vm = nullptr; } if (arena) { free(arena); arena = nullptr; } arenaBytes = 0; ctlCount = 0; }
   curSlot = slot; curSeg = seg; curLen = len; curW = w; curH = h; curOk = ok;
   lastMs = 0; clockT = 0;
   return ok;
@@ -125,6 +374,7 @@ void play(int slot) {
   if (twoD) len = w * h;
   uint32_t ms = millis();
 
+  if (!slots[slot].used) { SEGMENT.fill(BLACK); return; }    // an empty slot (its file was removed)
   bool mine = curSlot == slot && curSeg == seg;
   if (!mine && curSeg >= 0 && curSeg != seg && ms - lastUsedMs < 500) { SEGMENT.fill(BLACK); return; }   // the player is busy on another segment
   if (!mine || SEGENV.call == 0 || curLen != len || curW != w || curH != h) loadSlot(slot, seg, len, twoD, w, h);
@@ -133,6 +383,13 @@ void play(int slot) {
     SEGMENT.fill(BLACK);
     if (len > 0) SEGMENT.setPixelColor(0, RGBW32(40, 0, 0, 0));
     return;
+  }
+
+  for (int i = 0; i < ctlCount; i++) {                       // sliders and switches that moved
+    int pos = ctlPos(ctl[i]);
+    if (pos == ctl[i].lastPos) continue;
+    ctl[i].lastPos = (int16_t)pos;
+    vm->setParam(ctl[i].id, valueOf(ctl[i], pos));
   }
 
   uint32_t now = strip.now;
@@ -161,57 +418,50 @@ void play(int slot) {
 // WLED wants one plain function per effect.
 #define BTL_FN(n) void mode_btl_##n() { play(n); }
 BTL_FN(0) BTL_FN(1) BTL_FN(2) BTL_FN(3) BTL_FN(4) BTL_FN(5) BTL_FN(6) BTL_FN(7)
-BTL_FN(8) BTL_FN(9) BTL_FN(10) BTL_FN(11) BTL_FN(12) BTL_FN(13) BTL_FN(14) BTL_FN(15)
-void (*const BTL_FNS[])() = { mode_btl_0, mode_btl_1, mode_btl_2, mode_btl_3, mode_btl_4, mode_btl_5, mode_btl_6, mode_btl_7,
-                              mode_btl_8, mode_btl_9, mode_btl_10, mode_btl_11, mode_btl_12, mode_btl_13, mode_btl_14, mode_btl_15 };
+void (*const BTL_FNS[BTL_SLOTS])() = { mode_btl_0, mode_btl_1, mode_btl_2, mode_btl_3, mode_btl_4, mode_btl_5, mode_btl_6, mode_btl_7 };
 
 }  // namespace
 
 class BtlPatternsUsermod : public Usermod {
  public:
   void setup() override {
-    // Every .btlp file on the light becomes an effect. (New files show after a restart.)
-    File root = WLED_FS.open("/", "r");
-    if (!root) return;
-    int max = BTL_MAX_PATTERNS < 16 ? BTL_MAX_PATTERNS : 16;
-    for (File f = root.openNextFile(); f && slotCount < max; f = root.openNextFile()) {
-      const char* full = f.name();
-      if (!full || f.isDirectory()) continue;
-      const char* nm = strrchr(full, '/'); nm = nm ? nm + 1 : full;
-      size_t nl = strlen(nm);
-      if (nl < 6 || nl > 34 || strcmp(nm + nl - 5, ".btlp") != 0) continue;
-      uint8_t head[7];
-      if (f.read(head, 7) != 7 || memcmp(head, "BTLP", 4) != 0 || head[4] != 1) continue;   // not a board pattern file
-      char title[29];
-      snprintf(title, sizeof(title), "%.*s", (int)(nl - 5), nm);                            // the file's name, unless it carries one
-      size_t n = head[5] | (head[6] << 8);
-      if (n > 0 && n < 2048) {
-        char* js = (char*)malloc(n);
-        if (js && f.read((uint8_t*)js, n) == (int)n) {
-          DynamicJsonDocument meta(2048);
-          if (!deserializeJson(meta, (const char*)js, n)) { const char* t = meta["name"] | ""; if (t[0]) strlcpy(title, t, sizeof(title)); }
-        }
-        free(js);
-      }
-      for (char* c = title; *c; c++) if (*c == '@' || *c == ',' || *c == ';') *c = ' ';      // these mean things in WLED's effect line
-      Slot& s = slots[slotCount];
-      snprintf(s.file, sizeof(s.file), "/%s", nm);
-      const char* shown = strncmp(title, "BTL ", 4) == 0 ? title + 4 : title;               // "BTL Tetris" is listed once, not "BTL BTL Tetris"
-      snprintf(s.label, sizeof(s.label), "BTL %s@!;;;12", shown);                           // Speed slider; fine on strips and matrices
-      strip.addEffect(255, BTL_FNS[slotCount], s.label);
-      slotCount++;
-    }
+    // The slots are added to WLED's effect list once, empty (WLED hides effects called RSVD); files fill them.
+    for (int i = 0; i < BTL_SLOTS; i++) { emptySlot(slots[i]); slots[i].fx = strip.addEffect(255, BTL_FNS[i], slots[i].label); }
+    scan(true);
+#ifndef BTL_HOST_TEST
+    // The light's own page for its patterns. Web requests only leave notes; loop() does the work.
+    server.on("/btl/list", HTTP_GET, [](AsyncWebServerRequest* request) { request->send(200, "application/json", listJson); });
+    server.on("/btl/rescan", HTTP_POST, [](AsyncWebServerRequest* request) { wantScan = true; request->send(200, "application/json", "{}"); });
+    server.on("/btl/delete", HTTP_POST, [](AsyncWebServerRequest* request) {
+      if (!correctPIN) { request->send(401, "text/plain", "Locked"); return; }
+      String nm = request->hasParam("file") ? request->getParam("file")->value() : String();
+      if (!goodName(nm.c_str())) { request->send(400, "text/plain", "Bad name"); return; }
+      strlcpy(wantDelete, nm.c_str(), sizeof(wantDelete));
+      request->send(200, "application/json", "{}");
+    });
+    server.on("/btl", HTTP_GET, [](AsyncWebServerRequest* request) { request->send_P(200, "text/html", BTL_PAGE); });
+#endif
   }
   void loop() override {
+    uint32_t ms = millis();
+    if (wantDelete[0]) {
+      char path[40]; snprintf(path, sizeof(path), "/%s", wantDelete);
+      wantDelete[0] = 0;
+      WLED_FS.remove(path);
+      wantScan = true;
+    }
+    if (wantScan) { wantScan = false; lastScanMs = ms; scan(true); }
+    else if (ms - lastScanMs > 5000) { lastScanMs = ms; scan(false); }       // files added some other way (WLED's file page)
     // let the memory go a few seconds after the last BTL frame (another effect was picked)
-    if ((vm || arena) && millis() - lastUsedMs > 5000) freePlayer();
+    if ((vm || arena) && ms - lastUsedMs > 5000) freePlayer();
   }
   void addToJsonInfo(JsonObject& root) override {
     JsonObject user = root["u"];
     if (user.isNull()) user = root.createNestedObject("u");
+    int n = 0; for (int i = 0; i < BTL_SLOTS; i++) if (slots[i].used) n++;
     JsonArray a = user.createNestedArray(F("BTL patterns"));
-    a.add(slotCount);
-    a.add(F(" on this light"));
+    a.add(n);
+    a.add(F(" on this light (add-on " BTL_ADDON_VERSION ")"));
     if (curOk && vm) {
       JsonArray b = user.createNestedArray(F("BTL playing"));
       b.add(frameUs / 1000.0f);

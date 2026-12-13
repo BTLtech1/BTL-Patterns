@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.13.0";
+  const APP_VERSION = "0.14.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -181,6 +181,19 @@
     log("info", "Opening the pad", { hash: hash.slice(0, 60) });
     window.open("http://" + a + "/#" + hash, "_blank", "noopener");
     toast("Your pad's page is opening in a new tab. Keep it open while it plays.");
+  }
+
+  // A WLED light with the BTL add-on has its own page (http://<light>/btl) that fetches the pattern from here.
+  // People often have several lights, so this asks every time, with the last one filled in.
+  function openOnWled(hash) {
+    const a = prompt("Your WLED light's address (its number, like 192.168.1.50, or its name ending in .local). The light needs the BTL build of WLED.", store.get("wledAddr") || "");
+    if (!a) return;
+    const addr = String(a).trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (!/^[a-z0-9.-]+(:\d+)?$/i.test(addr)) { toast("That doesn't look like an address. Try the light's number, like 192.168.1.50."); return; }
+    store.set("wledAddr", addr);
+    log("info", "Opening the WLED light", { hash: hash.slice(0, 60) });
+    window.open("http://" + addr + "/btl#" + hash, "_blank", "noopener");
+    toast("Your light's page is opening in a new tab. Press Add it there.");
   }
 
   // ------------------------------------------------------------------ the library
@@ -850,6 +863,16 @@
         openOnPad("save" + route + (r.flashing ? "&ok" : ""));
       } catch (e) { toast(e.message); log("warn", "Save to pad: " + e.message); }
     } }, "Save to my pad");
+    let wledArmed = false;
+    const wledBtn = h("button", { class: "btn", type: "button", title: "Adds it to a WLED light that has the BTL add-on: it shows up in the light's effect list", onclick: async () => {
+      try {
+        const { r } = await boardBuild();
+        if (r.flashing && !wledArmed) { wledArmed = true; wledBtn.textContent = "Contains flashing: tap again to send it to your light"; return; }
+        wledArmed = false; wledBtn.textContent = "Send to my WLED light";
+        const route = opts.origin === "library" ? "/p/" + meta.id : "/s/" + await BT.encodeShare(opts.text);
+        openOnWled("add" + route + (r.flashing ? "&ok" : ""));
+      } catch (e) { toast(e.message); log("warn", "Send to WLED: " + e.message); }
+    } }, "Send to my WLED light");
     const boardDl = h("button", { class: "link", type: "button", title: "A small file for boards: load it on your pad's page when you have no internet", onclick: async () => {
       try {
         const { f } = await boardBuild();
@@ -865,8 +888,8 @@
         h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, meta.name),
         h("div", { class: "muted", style: "font-size:14px" }, (meta.author ? "by " + meta.author + " · " : "") + "version " + meta.version + (meta.audio ? " · reacts to music" : "")),
         meta.description ? h("p", {}, meta.description) : null,
-        h("div", { class: "actions" }, opts.origin === "library" ? starButton({ meta }) : null, lightsBtn, saveBtn, shareBtn, dlBtn, remix, submit),
-        h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Save to my pad keeps it on your BTL Macropad, so the pad plays it by itself with no page open. No internet where the pad is? Take the ", boardDl, " and load it on the pad's page."),
+        h("div", { class: "actions" }, opts.origin === "library" ? starButton({ meta }) : null, lightsBtn, saveBtn, wledBtn, shareBtn, dlBtn, remix, submit),
+        h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Save to my pad keeps it on your BTL Macropad, so the pad plays it by itself with no page open. No internet where the pad is? Take the ", boardDl, " and load it on the pad's page. Send to my WLED light adds it to a WLED light that runs the ", h("a", { href: "https://btltech1.github.io/BTL-Patterns/", target: "_blank", rel: "noopener" }, "BTL build of WLED"), ", where it joins the light's own effects."),
         sendBox),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
       h("div", { class: "panel" }, h("h2", {}, "Safety"), report),

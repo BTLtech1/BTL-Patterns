@@ -111,6 +111,7 @@ avoids something that behaves differently on a board.
 
 ## Notes for firmware developers
 
+- A board file's header also lists the settings for a light's own controls: `"ui": [[id, label, "r", min, max, step], [id, label, "t"], [id, label, "c", options]]` (slider, switch, choice), in the pattern's order. The WLED add-on puts them on WLED's sliders; the pad ignores them. Put the settings people will reach for most first: WLED has room for four sliders and three switches.
 - The player is used by the BTL Macropad and by the WLED add-on ([wled/README.md](../wled/README.md)). Keep one-letter function names out of it: WLED defines macros called `R( G( B( W(`, and Arduino defines `BIN`.
 
 - `btlvm.h` is self-contained; copy it as is (the pad keeps a copy in `BTL_Macropad/btlvm.h`).
