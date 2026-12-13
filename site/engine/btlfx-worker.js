@@ -7,7 +7,7 @@
  * numbers back. If it hangs, the page notices and kills the worker.
  *
  * Messages in:  {type:"load", text, N, layoutKind, params, seed}
- *               {type:"frame", id, dt, t, audio}   {type:"params", params}
+ *               {type:"frame", id, dt, t, audio, input}   {type:"params", params}      (input: {turn, turn2, tap2}, the dials since the last frame)
  *               {type:"check", text, N, seconds, fps}
  * Messages out: {type:"ready", meta, mode, N} {type:"frame", id, bytes, ms} {type:"report", report}
  *               {type:"error", stage, message, line}
@@ -59,12 +59,13 @@ self.addEventListener("message", (ev) => {
       // run ahead silently so a preview opens mid-action (sand already piled, etc.)
       const warm = Math.min(60, Math.max(0, m.warmup || 0)), dt = 1 / 30;
       for (let k = 0; k < warm * 30; k++) inst.frame(dt, k * dt);
-      send({ type: "ready", meta: inst.meta, mode: inst.mode, N: inst.N });
+      send({ type: "ready", meta: inst.meta, mode: inst.mode, N: inst.N, dials: inst.dials });
     } else if (m.type === "params") {
       if (inst) inst.setParams(m.params || {});
     } else if (m.type === "frame") {
       if (!inst) return;
       if (m.audio) inst.setAudio(m.audio);
+      if (m.input) inst.setInput(m.input);
       const t0 = now();
       const leds = inst.frame(m.dt, m.t);
       const ms = now() - t0;

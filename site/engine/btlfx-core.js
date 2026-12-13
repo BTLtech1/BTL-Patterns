@@ -14,7 +14,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "0.4.0";   // engine version (shown in the page footer and logs)
+  const VERSION = "0.5.0";   // engine version (shown in the page footer and logs)
   const FORMAT = 1;          // .btlfx format version this engine reads
   const MAX_BYTES = 32768;   // pattern files bigger than this are refused
   const MAX_LEDS = 2048;
@@ -263,7 +263,7 @@
     const grad = i => (perm[i & 511] / 255) * 2 - 1;
     const fadeCurve = t => t * t * t * (t * (t * 6 - 15) + 10);
     const api = {
-      N, leds, layout: state.layout, params: state.params, audio: state.audio, PI2: Math.PI * 2,
+      N, leds, layout: state.layout, params: state.params, audio: state.audio, dial: state.dial, dial2: state.dial2, PI2: Math.PI * 2,
       time: 0,
       rgb(r, g, b) { const o = state.cur * 3; leds[o] = r; leds[o + 1] = g; leds[o + 2] = b; },
       hsv(h, s, v) { hsvToRgb(h, s, v, leds, state.cur * 3); },
@@ -292,12 +292,33 @@
 
   // The pattern's code runs inside this wrapper. The helpers arrive as plain local names; the
   // pattern's own functions (render, pixel, setup) are read back after its code has run.
+  // Patterns that are played (toys) read two dials:
+  //   dial.turn   clicks turned since the last frame (+ one way, - the other)      dial.pos   every click so far, added up
+  //   dial2.turn, dial2.pos   the same for the second dial                        dial2.tap  true for the one frame it was pressed
+  // The names are older than this feature, so a pattern that has its own variable called dial or dial2
+  // keeps it: the engine's one is only handed over when the pattern doesn't declare the name itself.
+  const INPUT_NAMES = ["dial", "dial2"];
+  function stripComments(src) { return String(src).replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:'"`\\])\/\/[^\n]*/g, "$1 "); }
+  function declares(body, name) { return new RegExp("\\b(?:let|const|var|function|class)\\s+" + name + "\\b|\\b(?:let|const|var)\\s+[^;=]*?,\\s*" + name + "\\b").test(body); }
+  // Which dials a pattern reads: {dial, dial2, any}. (From its text; a pattern can't hide it.)
+  function dialUse(text) {
+    let body = String(text);
+    const h = /^\s*\/\*\s*btlfx[\s\S]*?\*\//.exec(body);
+    if (h) body = body.slice(h[0].length);
+    body = stripComments(body);
+    const use = n => !declares(body, n) && new RegExp("(^|[^.\\w$])" + n + "\\s*[.\\[]").test(body);
+    const r = { dial: use("dial"), dial2: use("dial2") };
+    r.any = r.dial || r.dial2;
+    return r;
+  }
   const NAMES = ["N", "leds", "layout", "params", "audio", "PI2", "rgb", "hsv", "set", "setHSV", "add", "addHSV", "get",
     "fade", "clear", "clamp", "mix", "smoothstep", "wave", "tri", "noise", "random", "randomInt",
     "palette", "setPalette", "addPalette", "PALETTES"];
   const PREAMBLE_LINES = 3;
   function wrapSource(body) {
-    return "\"use strict\";\nreturn function (api) { const {" + NAMES.join(",") + "} = api; const now = () => api.time;\n" +
+    const plain = stripComments(body);
+    const names = NAMES.concat(INPUT_NAMES.filter(n => !declares(plain, n)));
+    return "\"use strict\";\nreturn function (api) { const {" + names.join(",") + "} = api; const now = () => api.time;\n" +
       "let __r = null;\n" + body +
       "\n;__r = { setup: typeof setup === \"function\" ? setup : null, render: typeof render === \"function\" ? render : null," +
       " pixel: typeof pixel === \"function\" ? pixel : null, frame: typeof frame === \"function\" ? frame : null }; return __r; };";
@@ -319,7 +340,9 @@
       rand: mulberry32(opts.seed == null ? 12345 : opts.seed),
       params: Object.assign(defaultParams(p.meta), opts.params || {}),
       audio: { level: 0, bass: 0, mid: 0, high: 0, beat: 0 },
+      dial: { turn: 0, pos: 0 }, dial2: { turn: 0, pos: 0, tap: false },
     };
+    const pend = { turn: 0, turn2: 0, tap2: false };      // what the dials did since the last frame
     const api = buildApi(state);
     const factory = compileFn(wrapSource(p.body));
     const fns = factory(api);
@@ -328,8 +351,12 @@
     const xs = layout.x, ys = layout.y;
     return {
       meta: p.meta, N, layout, leds: state.leds, mode: fns.render ? "render" : "pixel",
+      dials: dialUse(text),
       frame(dt, t) {
         api.time = t;
+        const d = state.dial, d2 = state.dial2;
+        d.turn = pend.turn; d.pos += pend.turn; d2.turn = pend.turn2; d2.pos += pend.turn2; d2.tap = pend.tap2;
+        pend.turn = 0; pend.turn2 = 0; pend.tap2 = false;
         if (fns.render) fns.render(dt, t);
         else if (fns.frame) fns.frame(dt, t);
         if (!fns.render) for (let i = 0; i < N; i++) { state.cur = i; fns.pixel(i, xs[i], ys[i]); }
@@ -337,6 +364,12 @@
       },
       setParams(obj) { for (const k in obj) if (Object.prototype.hasOwnProperty.call(state.params, k)) state.params[k] = obj[k]; },
       setAudio(obj) { Object.assign(state.audio, obj); },
+      // {turn, turn2, tap2}: clicks are added up until the next frame; anything odd counts as nothing
+      setInput(obj) {
+        if (!obj) return;
+        const n = v => (typeof v === "number" && v === v && v > -1000 && v < 1000) ? Math.round(v) : 0;
+        pend.turn += n(obj.turn); pend.turn2 += n(obj.turn2); if (obj.tap2) pend.tap2 = true;
+      },
     };
   }
 
@@ -420,6 +453,20 @@
 
   /* Full check used by the vetting tool, CI and the "Check this pattern" button.
    * Runs the pattern headless for `seconds` at `fps` on N LEDs and reports problems. */
+  // A pair of pretend hands for checking a played pattern: slow turns, a fast spin each way, flicks, a
+  // rest, and the second dial turned and pressed. The same every time, so results repeat.
+  function testHands(f, fps) {
+    const t = f / fps, ph = t % 10, o = { turn: 0, turn2: 0, tap2: false };
+    const every = (hz) => Math.floor(t * hz) !== Math.floor((t - 1 / fps) * hz);
+    if (ph < 2) { if (every(4)) o.turn = 1; }
+    else if (ph < 3) { if (every(25)) o.turn = 1; }
+    else if (ph < 4) { if (every(25)) o.turn = -1; }
+    else if (ph < 5.5) { if (every(2)) o.turn = (Math.floor(t * 2) % 2) ? 6 : -6; }
+    else if (ph < 7) { /* hands off */ }
+    else if (ph < 8.5) { if (every(6)) o.turn2 = (ph < 7.75) ? 1 : -1; }
+    else { if (every(1)) o.tap2 = true; if (every(5)) o.turn = -1; }
+    return o;
+  }
   function check(text, compileFn, opts) {
     opts = Object.assign({ N: 300, seconds: 20, fps: 30, maxFrameMs: 25, now: () => Date.now() }, opts || {});
     const sc = staticCheck(text);
@@ -434,8 +481,11 @@
     const meter = Meter(inst.N), dt = 1 / opts.fps, frames = Math.round(opts.seconds * opts.fps);
     let slowest = 0, total = 0, nan = false;
     const beat = 60 / 120;
+    const played = inst.dials.any;
+    report.dials = inst.dials;
     for (let f = 0; f < frames; f++) {
       const t = f * dt, ph = (t % beat) / beat;
+      if (played) inst.setInput(testHands(f, opts.fps));
       inst.setAudio({ beat: ph < dt / beat ? 1 : 0, bass: Math.exp(-ph * 6), mid: 0.5 + 0.3 * Math.sin(t * 3), high: 0.3, level: 0.4 + 0.4 * Math.exp(-ph * 6) });
       const t0 = opts.now();
       let leds;
@@ -495,7 +545,7 @@
   }
 
   const API = { VERSION, FORMAT, PALETTES, paletteRgb, MAX_BYTES, MAX_LEDS, BANNED, PREAMBLE_LINES, parse, setMeta, validateMeta, badWords, slugify, TAGS, MAX_TAGS, defaultParams, staticCheck, stripCode,
-    makeLayout, instantiate, wrapSource, toBytes, Meter, check, encodeShare, decodeShare, hsvToRgb, mulberry32 };
+    makeLayout, instantiate, wrapSource, dialUse, testHands, toBytes, Meter, check, encodeShare, decodeShare, hsvToRgb, mulberry32 };
   root.BTLFX = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof self !== "undefined" ? self : globalThis);

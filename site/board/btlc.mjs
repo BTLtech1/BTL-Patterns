@@ -304,6 +304,7 @@ export function compileBoard(body, opts = {}) {
         if (e.name === "Infinity") { if (want) { op("PUSHK"); u16(k(Infinity)); } return; }
         if (e.name === "NaN") { if (want) { op("PUSHK"); u16(k(NaN)); } return; }
         const t = lookup(e.name);
+        if (!t && (e.name === "dial" || e.name === "dial2")) err(e, "It reads the dials. Played patterns can't be kept on a board yet: they play from the website (Play on my lights)");
         if (!t) { if (funcIdx.has(e.name) || HELPERS.includes(e.name)) err(e, "Functions can only be called on boards, not passed around (\"" + e.name + "\")"); err(e, "Unknown name \"" + e.name + "\""); }
         if (want) load(t);
         return;

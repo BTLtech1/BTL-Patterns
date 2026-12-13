@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.14.0";
+  const APP_VERSION = "0.15.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -115,6 +115,7 @@
       this.runner = new Host.Runner(name);
       this.fps = fps || 30; this.t = 0; this.last = 0; this.playing = true; this.ready = false;
       this.meter = null; this.onFrame = null; this.onError = null; this.floats = null;
+      this.hands = true;      // a played pattern is shown being played by pretend hands until someone turns a dial
       this.runner.onError = (m) => { this.ready = false; if (this.onError) this.onError(m); };
     }
     async load(text, opts) {
@@ -135,6 +136,10 @@
       const dt = Math.min(0.1, this.last ? (now - this.last) / 1000 : 1 / this.fps);
       if (this.last && now - this.last < 1000 / this.fps - 2) return;
       this.last = now;
+      if (this.hands && this.runner.dials && this.runner.dials.any && !this.runner.busy) {
+        const o = BT.testHands(Math.round(this.t * this.fps), this.fps);
+        if (o.turn) this.runner.turn(o.turn); if (o.turn2) this.runner.turn2(o.turn2); if (o.tap2) this.runner.tap2();
+      }
       const p = this.runner.frame(dt, this.t, getAudio(this.t));
       if (!p) return;
       this.t += dt;
@@ -147,6 +152,9 @@
       } catch (e) { /* reported through onError */ }
     }
     setParams(p) { this.runner.setParams(p); }
+    turn(n) { this.hands = false; this.runner.turn(n); }
+    turn2(n) { this.hands = false; this.runner.turn2(n); }
+    tap2() { this.hands = false; this.runner.tap2(); }
     stop() { this.ready = false; players.delete(this); this.runner.stop(); }
   }
   function startLoop() {
@@ -571,7 +579,9 @@
         const st = statusOf(seen, item);
         const canvas = h("canvas", { "aria-label": "Preview of " + item.meta.name, role: "img" });
         const pickBadge = () => item.pick ? h("span", { class: "badge pick", title: "Hand-picked by BTL" }, "BTL's pick") : null;
-        const badges = h("div", { class: "badges" }, pickBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, badgesFor(null));
+        const played = !!item.text && BT.dialUse(item.text).any;
+        const playBadge = () => played ? h("span", { class: "badge ok", title: "It reads the dials: you play it" }, "You play it") : null;
+        const badges = h("div", { class: "badges" }, pickBadge(), playBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, badgesFor(null));
         const favBtn = starButton(item, () => { paintChips(); if (gated) gated.refresh(); });
         const card = h("div", { class: "card" + (prefs.shape === "strip" ? "" : " tall") },
           h("a", { class: "cardlink", href: "#/p/" + item.meta.id }, canvas,
@@ -589,11 +599,11 @@
         if (item.flashing) flashNote();
         card._card = {
           start() {
-            if (pl || item.flashing) { if (item.flashing) queueCheck(item, r => put(badges, pickBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r))); return; }
+            if (pl || item.flashing) { if (item.flashing) queueCheck(item, r => put(badges, pickBadge(), playBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r))); return; }
             pl = new Player(canvas, item.meta.id, 30);
             pl.load(item.text, { shape: prefs.shape, N: CARD_LEDS[prefs.shape], params: {}, seed: 7, warmup: 20 }).catch(e => { put(badges, h("span", { class: "badge bad" }, "Error: " + e.message)); });
             queueCheck(item, r => {
-              put(badges, pickBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r));
+              put(badges, pickBadge(), playBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r));
               if (r.flashing) { item.flashing = true; if (pl) { pl.stop(); pl = null; } flashNote(); }
             });
           },
@@ -699,7 +709,14 @@
       "About the sound: \"Demo beat\" is a pretend beat so you can see it move. \"Microphone\" hears whatever's playing in your room. ",
       "This page only listens after you say yes, and only while it's open. ",
       "If you want your lights to follow everything your computer plays, even in the background, use the BTL Music app.") : null;
-    stage.append(...[bar, soundNote, stats].filter(Boolean));
+    // A played pattern (it reads the dials) gets dials to turn under the preview.
+    const dials = BT.dialUse(opts.text);
+    const usesTap = dials.dial2 && /\bdial2\s*\.\s*tap\b/.test(opts.text);
+    const dialBar = dials.any ? h("div", { class: "playbar" },
+      h("div", { class: "toybar" }, dials.dial ? knob("Dial", n => player.turn(n)) : null, dials.dial2 ? knob("Second dial", n => player.turn2(n)) : null,
+        usesTap ? h("button", { class: "btn", type: "button", onclick: () => player.tap2() }, "Press the second dial") : null),
+      h("p", { class: "soundnote" }, "This one is played. Drag a dial round, scroll on it, or use the arrow keys. Until you touch one, pretend hands play it so you can see it move.")) : null;
+    stage.append(...[bar, dialBar, soundNote, stats].filter(Boolean));
 
     // sliders
     const paramBox = h("div", {});
@@ -795,7 +812,7 @@
           const link = location.href.split("#")[0] + "#/s/" + code;
           const st = r.stats || {};
           const body = "Pattern: " + m.name + " (" + m.id + " v" + m.version + ")\nAuthor: " + (m.author || "(none)") + "\n\n" +
-            (m.description || "") + "\n\nCheck on this page (engine " + BT.VERSION + "): passed" + (r.flashing ? ", contains flashing" : "") + ". Flashes " + (st.flashPerSec || 0).toFixed(1) +
+            (m.description || "") + "\n\nCheck on this page (engine " + BT.VERSION + "): passed" + (r.flashing ? ", contains flashing" : "") + (dials.any ? ". Played with the dials (a toy)" : "") + ". Flashes " + (st.flashPerSec || 0).toFixed(1) +
             "/s, about " + fmtA(st.ampsAvg || 0) + " average on 300 LEDs.\n\nOpen and preview it: " + link + "\n\nI made this pattern or have permission to share it, under the MIT licence.";
           if (body.length > 7000) throw new Error("This pattern is too long to send this way. Download the file and attach it to a GitHub issue, or open a pull request.");
           const url = "https://github.com/BTLtech1/BTL-Patterns/issues/new?labels=pattern&title=" + encodeURIComponent("Pattern submission: " + m.name) + "&body=" + encodeURIComponent(body);
@@ -888,8 +905,9 @@
         h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, meta.name),
         h("div", { class: "muted", style: "font-size:14px" }, (meta.author ? "by " + meta.author + " · " : "") + "version " + meta.version + (meta.audio ? " · reacts to music" : "")),
         meta.description ? h("p", {}, meta.description) : null,
-        h("div", { class: "actions" }, opts.origin === "library" ? starButton({ meta }) : null, lightsBtn, saveBtn, wledBtn, shareBtn, dlBtn, remix, submit),
-        h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Save to my pad keeps it on your BTL Macropad, so the pad plays it by itself with no page open. No internet where the pad is? Take the ", boardDl, " and load it on the pad's page. Send to my WLED light adds it to a WLED light that runs the ", h("a", { href: "https://btltech1.github.io/BTL-Patterns/", target: "_blank", rel: "noopener" }, "BTL build of WLED"), ", where it joins the light's own effects."),
+        h("div", { class: "actions" }, opts.origin === "library" ? starButton({ meta }) : null, lightsBtn, dials.any ? null : saveBtn, dials.any ? null : wledBtn, shareBtn, dlBtn, remix, submit),
+        dials.any ? h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "This is a played pattern: it reads the pad's dials. Play on my lights runs it on your lights while the pad's page stays open, and you play it with the pad's own dials or the dials on that page. It can't be saved on a pad or a WLED light yet. When it's ready, send it to BTL: the good ones get built into the pad as toys.") :
+          h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Save to my pad keeps it on your BTL Macropad, so the pad plays it by itself with no page open. No internet where the pad is? Take the ", boardDl, " and load it on the pad's page. Send to my WLED light adds it to a WLED light that runs the ", h("a", { href: "https://btltech1.github.io/BTL-Patterns/", target: "_blank", rel: "noopener" }, "BTL build of WLED"), ", where it joins the light's own effects."),
         sendBox),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
       h("div", { class: "panel" }, h("h2", {}, "Safety"), report),
@@ -1075,6 +1093,23 @@
   }
 
   // ------------------------------------------------------------------ make / check
+  // The starting point for a played pattern (a toy): it reads the dials.
+  const TOY_TEMPLATE = '/* btlfx {"btlfx": 1, "id": "my-toy", "name": "My toy", "version": "1.0.0", "author": "me",\n' +
+    '  "description": "Turn the dial to move the dot. The second dial changes its colour.",\n' +
+    '  "tags": ["game"], "leds": 150,\n' +
+    '  "params": [{"id": "step", "label": "LEDs per click", "min": 1, "max": 10, "default": 2, "step": 1}]} */\n\n' +
+    '// dial.turn   clicks turned since the last frame (+ one way, - the other)\n' +
+    '// dial.pos    all the clicks so far, added up\n' +
+    '// dial2.turn, dial2.pos   the second dial;  dial2.tap is true on the frame it is pressed\n' +
+    'let at = 0, hue = 0.33;\n\n' +
+    'function setup() { at = N / 2; }\n\n' +
+    'function render(dt) {\n' +
+    '  at = clamp(at + dial.turn * params.step, 0, N - 1);\n' +
+    '  hue += dial2.turn * 0.03;\n' +
+    '  if (dial2.tap) hue += 0.5;\n' +
+    '  fade(Math.pow(0.85, dt * 30));          // leave a short trail\n' +
+    '  setHSV(Math.round(at), hue, 1, 1);\n' +
+    '}\n';
   const TEMPLATE = '/* btlfx {"btlfx": 1, "id": "my-pattern", "name": "My pattern", "version": "1.0.0", "author": "me",\n' +
     '  "description": "A colour wave. Change anything and press Check and preview.",\n' +
     '  "tags": ["mine"], "leds": 150,\n' +
@@ -1151,14 +1186,15 @@
     put(app, 
       updBanner,
       h("h1", {}, ed ? "Send a new version" : "Make or check a pattern"),
-      h("p", { class: "muted prose" }, "Paste a pattern someone sent you, drop in a file, or write your own. It runs in a sandbox with no internet access, gets a 20 second test for flashing, speed and power, and then plays. ",
+      h("p", { class: "muted prose" }, "Paste a pattern someone sent you, drop in a file, or write your own. It runs in a sandbox with no internet access, gets a 20 second test for flashing, speed and power, and then plays. Start a toy gives you one that's played with the dials: try it here, play it on your lights, then send it to BTL. ",
         h("a", { href: "#/about" }, "How patterns work")),
       h("div", { class: "cols", style: "margin:14px 0" }, drop,
         h("div", { class: "actions", style: "align-items:center" },
           h("button", { class: "btn main", type: "button", onclick: run }, "Check and preview"),
-          h("button", { class: "btn", type: "button", onclick: () => { if (confirmReset()) { ta.value = TEMPLATE; store.set("draft", TEMPLATE); } } }, "Start over"))),
+          h("button", { class: "btn", type: "button", onclick: () => { if (confirmReset()) { ta.value = TEMPLATE; store.set("draft", TEMPLATE); } } }, "Start over"),
+          h("button", { class: "btn", type: "button", title: "A pattern you play with the dials", onclick: () => { if (confirmReset()) { ta.value = TOY_TEMPLATE; store.set("draft", TOY_TEMPLATE); run(); } } }, "Start a toy"))),
       ta, h("div", { style: "margin-top:18px" }, out));
-    function confirmReset() { return ta.value === TEMPLATE || ta.dataset.armed === "1" || (ta.dataset.armed = "1", toast("Press Start over again to replace your code with the example."), false); }
+    function confirmReset() { return ta.value === TEMPLATE || ta.value === TOY_TEMPLATE || ta.dataset.armed === "1" || (ta.dataset.armed = "1", toast("Press Start over again to replace your code with the example."), false); }
   }
 
   // ------------------------------------------------------------------ about

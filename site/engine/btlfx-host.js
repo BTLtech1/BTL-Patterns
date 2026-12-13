@@ -43,7 +43,7 @@
           const m = ev.data || {};
           if (m.type === "ready") {
             clearTimeout(timer);
-            this.meta = m.meta; this.N = m.N; this.mode = m.mode;
+            this.meta = m.meta; this.N = m.N; this.mode = m.mode; this.dials = m.dials || { any: false };
             log("info", "Started " + this.name, { N: m.N, mode: m.mode, ms: Math.round(performance.now() - started) });
             w.onmessage = (e2) => this._msg(e2.data || {});
             resolve(m);
@@ -82,10 +82,15 @@
           reject(new Error("Pattern froze and was stopped"));
         }, 500);
         this.pending = { id, resolve, reject, timer };
-        this.worker.postMessage({ type: "frame", id, dt, t, audio });
+        const inp = this.inp; this.inp = null;       // what the dials did since the last frame goes with this one
+        this.worker.postMessage({ type: "frame", id, dt, t, audio, input: inp });
       });
     }
     setParams(params) { if (this.worker) this.worker.postMessage({ type: "params", params }); }
+    // The dials, for patterns that are played. Clicks add up until the next frame is asked for.
+    turn(n) { const i = this.inp || (this.inp = { turn: 0, turn2: 0, tap2: false }); i.turn += n; }
+    turn2(n) { const i = this.inp || (this.inp = { turn: 0, turn2: 0, tap2: false }); i.turn2 += n; }
+    tap2() { const i = this.inp || (this.inp = { turn: 0, turn2: 0, tap2: false }); i.tap2 = true; }
     kill(reason) {
       if (reason) { log("warn", this.name + " stopped: " + reason); if (this.onError) this.onError({ message: "Stopped: " + reason }); }
       this.dead = true;

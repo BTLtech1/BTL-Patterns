@@ -76,7 +76,7 @@
     catch (e) { if (list.length > 1) { setTimeout(next, 500); return; } say({ type: "error", why: "Couldn't start it: " + e.message }); return; }
     if (runner !== r) return;
     say({ type: "start" });
-    say({ type: "now", name: it.meta.name, idx: idx + 1, of: list.length });
+    say({ type: "now", name: it.meta.name, idx: idx + 1, of: list.length, dials: r.dials ? (r.dials.dial ? 1 : 0) | (r.dials.dial2 ? 2 : 0) : 0 });   // dials: it's played (1 = reads the dial, 2 = the second dial), so send them here as "input"
     timer = setInterval(tick, 33);   // setInterval, not requestAnimationFrame: this frame is never visible
     if (list.length > 1) listTimer = setTimeout(next, secs * 1000);
   }
@@ -127,6 +127,10 @@
         log("info", "Board file made for the pad", { id: it.meta.id, bytes: f.file.length });
         say({ type: "compiled", id: it.meta.id, name: it.meta.name, file: f.file }, [f.file.buffer]);
       } catch (e) { say({ type: "error", why: e.message }); }
+    } else if (m.type === "input") {
+      // the pad's dials (or the dials on the pad's page) for a played pattern: {turn, turn2, tap2}
+      const n = v => (typeof v === "number" && v === v) ? Math.max(-200, Math.min(200, Math.round(v))) : 0;
+      if (runner) { const a = n(m.turn), b = n(m.turn2); if (a) runner.turn(a); if (b) runner.turn2(b); if (m.tap2) runner.tap2(); }
     } else if (m.type === "next") next();
     else if (m.type === "stop") { stop(false); list = []; }
     else if (m.type === "stopped") { stop(false); list = []; }

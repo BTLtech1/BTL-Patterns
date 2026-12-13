@@ -217,7 +217,9 @@ test("board: every library pattern translates", async () => {
   const { compileBoard } = await import("../site/board/btlc.mjs");
   const lib = path.join(root, "site/library");
   for (const f of readdirSync(lib).filter(f => f.endsWith(".btlfx"))) {
-    const p = BT.parse(readFileSync(path.join(lib, f), "utf8"));
+    const text = readFileSync(path.join(lib, f), "utf8");
+    if (BT.dialUse(text).any) continue;        // played patterns run from the website only
+    const p = BT.parse(text);
     const r = compileBoard(p.body, { lineOffset: p.headerLines });
     assert.ok(r.ok, f + ": " + JSON.stringify(r.errors));
     assert.ok(r.bytes.length < 8000, f + " board code is small");
@@ -312,4 +314,39 @@ test("WLED add-on: the light's page is valid and board files carry the settings"
   assert.deepEqual(m.ui.find(u => u[0] === "colors").slice(2), ["c", 6]);
   assert.deepEqual(m.ui.find(u => u[0] === "flip").slice(2), ["t"]);
   assert.ok(Object.keys(m.params).every(k => m.ui.some(u => u[0] === k)), "every setting is in the list");
+});
+
+test("played patterns: the dials reach the pattern, old names are safe, and the check plays it", () => {
+  const txt = lib("dial-comet.btlfx");
+  assert.deepEqual(BT.dialUse(txt), { dial: true, dial2: true, any: true });
+  assert.equal(BT.dialUse(lib("aurora.btlfx")).any, false);
+  const inst = BT.instantiate(txt, compile, { N: 60, seed: 1 });
+  const brightest = () => { let b = 0, at = -1; for (let i = 0; i < 60; i++) { const v = inst.leds[i * 3] + inst.leds[i * 3 + 1] + inst.leds[i * 3 + 2]; if (v > b) { b = v; at = i; } } return at; };
+  for (let f = 0; f < 10; f++) inst.frame(1 / 30, f / 30);
+  const rest = brightest();
+  inst.setInput({ turn: 3 }); inst.setInput({ turn: 2 });            // clicks add up until the next frame
+  for (let f = 0; f < 30; f++) inst.frame(1 / 30, f / 30);
+  const fwd = brightest();
+  inst.setInput({ turn: -12 });
+  for (let f = 0; f < 30; f++) inst.frame(1 / 30, f / 30);
+  assert.ok(fwd > rest + 5 && brightest() < rest - 5, "turning one way then the other moves it: " + [rest, fwd, brightest()]);
+  inst.setInput({ turn: "9", turn2: NaN, tap2: 0 }); inst.setInput(null); inst.setInput({ turn: 1e9 });   // rubbish counts as nothing
+  const before = brightest(); for (let f = 0; f < 5; f++) inst.frame(1 / 30, 0);
+  assert.ok(Math.abs(brightest() - before) <= 1);
+  // a pattern with its own variable called dial keeps it and isn't "played"
+  const own = '/* btlfx {"btlfx":1,"id":"own-dial","name":"Own dial","version":"1.0.0","leds":30} */\nlet dial = 3; // dial.turn in a comment\nfunction render(dt){ for (let i = 0; i < N; i++) set(i, dial / 10, 0, 0); }';
+  assert.equal(BT.dialUse(own).any, false);
+  assert.ok(Math.abs(BT.instantiate(own, compile, { N: 5 }).frame(0.03, 0)[0] - 0.3) < 1e-6);
+  // the checker plays it, and reports that it is played
+  const r = BT.check(txt, compile, { N: 100, seconds: 10 });
+  assert.ok(r.ok && r.dials.any && r.stats.brightnessAvg > 0.002, JSON.stringify(r.errors));
+  // the hands are the same every time
+  assert.deepEqual(BT.testHands(77, 30), BT.testHands(77, 30));
+});
+test("played patterns: boards say why they can't keep one", async () => {
+  const { boardFile } = await import("../site/board/btlc.mjs");
+  const p = BT.parse(lib("dial-comet.btlfx"));
+  const f = boardFile(p.body, p.headerLines, p.meta, BT.defaultParams(p.meta), false);
+  assert.equal(f.ok, false);
+  assert.match(f.errors[0].msg, /reads the dials/);
 });

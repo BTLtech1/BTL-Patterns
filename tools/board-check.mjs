@@ -22,7 +22,9 @@ const args = process.argv.slice(2);
 const opt = (n, d) => { const a = args.find(x => x.startsWith("--" + n + "=")); return a ? a.split("=")[1] : d; };
 const seconds = +opt("seconds", 10), asJson = args.includes("--json");
 const files = args.filter(a => !a.startsWith("--"));
-const list = files.length ? files.map(f => path.resolve(f)) : readdirSync(path.join(root, "site/library")).filter(f => f.endsWith(".btlfx")).sort().map(f => path.join(root, "site/library", f));
+const all = files.length ? files.map(f => path.resolve(f)) : readdirSync(path.join(root, "site/library")).filter(f => f.endsWith(".btlfx")).sort().map(f => path.join(root, "site/library", f));
+// played patterns (they read the dials) run from the website only, so the whole-library run leaves them out
+const list = files.length ? all : all.filter(f => !BT.dialUse(readFileSync(f, "utf8")).any);
 
 // build the host player (cached by the header's change time)
 const tmp = mkdtempSync(path.join(os.tmpdir(), "btlboard-"));

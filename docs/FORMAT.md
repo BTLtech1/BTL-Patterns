@@ -65,6 +65,7 @@ Header fields:
 | `N` | Number of LEDs |
 | `params` | Current slider values, by id |
 | `audio` | `{level, bass, mid, high, beat}`, all 0 to 1 (`beat` is 1 on the frame of a beat) |
+| `dial`, `dial2` | The two dials, for patterns you play (see Played patterns below) |
 | `layout` | `{kind, x[], y[], rows, cols}` for the current shape |
 | `now()` | Seconds since the pattern started |
 | `rgb`, `hsv` | Colour the current LED (in `pixel`) |
@@ -77,6 +78,25 @@ Header fields:
 | `setPalette(i, p, t, v)`, `addPalette(i, p, t, v)` | The same for any LED |
 | `PALETTES` | The palette names, in order: Tertiary, Fire, Sunset, Icefire, Orange & Teal, Orangery, Aurora (all copied from WLED), Rainbow, Amber sand, Ocean |
 | `clamp`, `mix`, `smoothstep`, `PI2`, `Math` | The usual maths |
+
+### Played patterns (toys)
+
+A pattern that reads the dials is a played pattern: a toy someone else can try, and send in.
+
+| Name | What it is |
+| --- | --- |
+| `dial.turn` | Clicks turned since the last frame: positive one way, negative the other, 0 when it's still |
+| `dial.pos` | Every click so far, added up |
+| `dial2.turn`, `dial2.pos` | The same for the second dial |
+| `dial2.tap` | `true` on the one frame the second dial is pressed |
+
+- **Where the dials come from.** On the website, the dials under the preview (drag, scroll or arrow keys). On real lights, press Play on my lights: the pad's own dials play it, and so do the dials on the pad's page. The pad's toy dial is `dial`; its other dial is `dial2`, and stops doing its usual job (brightness, say) while the pattern plays.
+- **The page has to stay open.** A played pattern runs in the browser and its frames go to the lights through the pad. It can't be saved on a pad or sent to a WLED light yet. The toys built into the pad don't need a page; a played pattern that's good enough can be sent to BTL to become one.
+- **Pressing the first dial isn't available.** On the pad that press steps to the next toy.
+- **Clicks arrive a little late on real lights** (a frame or two), so design for turning and flicking, not split-second timing.
+- **The check plays it.** The 20 second test turns the dials for the pattern (slow turns, fast spins each way, flicks, rests, the second dial and its press), so flashing is measured while it's being played. Until someone touches a dial, previews are played the same way so they move.
+- **Old patterns are safe.** A pattern with its own variable called `dial` or `dial2` keeps its own; it isn't treated as played.
+- Start from the editor's **Start a toy** button, or from `library/dial-comet.btlfx`.
 
 ## How it's kept safe
 

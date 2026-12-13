@@ -19,10 +19,14 @@ BTL Patterns: a library of light patterns for WLED strips, a browser page that p
 ## Playing on real lights
 
 "Play on my lights" opens the pad's page (`http://<pad>/#patterns/<route>` or `#toy/<n>`). The pad's page loads `site/player.html` in a hidden frame and talks to it by `postMessage` (all messages carry `btlfx: 1`):
-- pad page to player: `play` (`route`, `ok` = flashing already agreed), `pad` (`len`), `next`, `stop`, `stopped`
-- player to pad page: `hello`, `start`, `frame` (`rgb`: RGB bytes, one per LED), `stop`, `now` (`name`, `idx`, `of`), `ask` (flashing: needs a tap), `error` (`why`)
+- pad page to player: `play` (`route`, `ok` = flashing already agreed), `pad` (`len`), `input` (`turn`, `turn2`, `tap2`: the dials, for a played pattern), `next`, `stop`, `stopped`
+- player to pad page: `hello`, `start`, `frame` (`rgb`: RGB bytes, one per LED), `stop`, `now` (`name`, `idx`, `of`, `dials`), `ask` (flashing: needs a tap), `error` (`why`)
 
 The player stays https and sandboxed; it never talks to the pad directly (it can't: the pad is http on a home network). The pad page checks the frame's origin. Shared patterns (`/s/`) are fully checked in the player before they play; flashing ones always need a tap (on the website, or on the pad's page).
+
+## Played patterns
+
+A pattern that reads `dial` or `dial2` is a played pattern (people's own toys). `BT.dialUse(text)` says which dials it reads; `instantiate().setInput({turn, turn2, tap2})` feeds them; `check()` plays them with `testHands` so flashing is measured while played. They run in the browser only: the board translator refuses them with a plain message, so no Save to my pad or Send to my WLED light. On real lights the player tells the pad's page (`now.dials`: 1 = dial, 2 = second dial), the page adds `?dials=` to each `/api/frame`, the pad counts those dials and returns them in the reply (`d`, `d2`, `t2`), and the page passes them to the player as `input`. See docs/FORMAT.md.
 
 ## Toys
 
