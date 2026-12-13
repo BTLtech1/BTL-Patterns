@@ -8,7 +8,13 @@
       { "path": "firmware/bootloader-c3.bin", "offset": 0 },
       { "path": "firmware/partitions-c3.bin", "offset": 32768 },
       { "path": "firmware/boot_app0.bin", "offset": 57344 },
-      { "path": "firmware/__OTA__", "offset": 65536 }
+      { "path": "firmware/__OTA_C3__", "offset": 65536 }
+    ] },
+    { "chipFamily": "ESP32", "parts": [
+      { "path": "firmware/bootloader-esp32.bin", "offset": 4096 },
+      { "path": "firmware/partitions-esp32.bin", "offset": 32768 },
+      { "path": "firmware/boot_app0.bin", "offset": 57344 },
+      { "path": "firmware/__OTA_ESP32__", "offset": 65536 }
     ] }
   ]
 }

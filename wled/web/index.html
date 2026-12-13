@@ -39,13 +39,13 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
     <span slot="unsupported">Your browser can't install from a web page. Use <b>Chrome</b> or <b>Edge</b> on a computer.</span>
     <span slot="not-allowed">This page has to be opened over https.</span>
   </esp-web-install-button>
-  <p class="sub">For an <b>ESP32-C3</b> board with 4 MB of memory (a C3 SuperMini, a XIAO ESP32C3 and others). Other boards aren't built yet. If you need one, <a href="https://github.com/BTLtech1/BTL-Patterns/issues/new" target="_blank" rel="noopener">open a ticket on GitHub</a> and I'll try to add it.</p>
+  <p class="sub">For boards with 4 MB of memory: an <b>ESP32-C3</b> (a C3 SuperMini, a XIAO ESP32C3 and others) or a classic <b>ESP32</b> (an ESP32 DevKit, an ESP32 "Lite" and others). The installer picks the right one for the board you plug in. Other boards aren't built yet. If you need one, <a href="https://github.com/BTLtech1/BTL-Patterns/issues/new" target="_blank" rel="noopener">open a ticket on GitHub</a> and I'll try to add it.</p>
 </section>
 
 <h2>A light that already runs WLED</h2>
-<p>If your ESP32-C3 light already runs WLED __WLED_MAJOR__, update it over Wi-Fi and keep your settings:</p>
+<p>If your light already runs WLED __WLED_MAJOR__, update it over Wi-Fi and keep your settings:</p>
 <ol>
-  <li>Download <a href="firmware/__OTA__" download><b>__OTA__</b></a>.</li>
+  <li>Download the file for your light's board. WLED's <b>Info</b> page shows it in brackets under the version number: for <b>ESP32-C3</b> take <a href="firmware/__OTA_C3__" download><b>__OTA_C3__</b></a>, for <b>ESP32</b> take <a href="firmware/__OTA_ESP32__" download><b>__OTA_ESP32__</b></a>.</li>
   <li>On your light's page: <b>Config</b>, then <b>Security &amp; Updates</b>, then <b>Manual OTA Update</b>.</li>
   <li>Choose the file and press <b>Update!</b> The light restarts by itself after about a minute.</li>
 </ol>
@@ -54,7 +54,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
 <h2>A new board, over USB</h2>
 <ol>
   <li>Plug the board into your computer with a USB <b>data</b> cable (charge-only cables won't work).</li>
-  <li>Click <b>Install on a new board</b>, pick the port that appears (often "USB JTAG/serial"), then <b>Install</b>.</li>
+  <li>Click <b>Install on a new board</b>, pick the port that appears (often "USB JTAG/serial" on a C3, "CH340" or "CP210x" on a classic ESP32), then <b>Install</b>.</li>
   <li>It asks whether to <b>erase the device</b> first. For a new board, or one that had something else on it, leave <b>Erase</b> ticked. Erasing removes everything on the board, WLED settings included.</li>
   <li>When it finishes, it asks for your <b>Wi-Fi</b>. If it doesn't ask, join the Wi-Fi network called <b>WLED-AP</b> (password <code>wled1234</code>) from your phone and set your Wi-Fi there.</li>
   <li>Open the light's page and set up your LEDs under <b>Config</b>, then <b>LED Preferences</b>, as with any WLED.</li>

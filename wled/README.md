@@ -4,9 +4,9 @@ An add-on (a WLED "usermod") that plays BTL patterns on a light running [WLED](h
 Each pattern file on the light shows up in WLED's effect list as **BTL name**, next to WLED's own effects,
 and works with everything WLED already does: presets, playlists, schedules, segments, brightness, the app.
 
-Install page (a ready-made build for ESP32-C3): https://btltech1.github.io/BTL-Patterns/
+Install page (ready-made builds for the ESP32-C3 and the classic ESP32): https://btltech1.github.io/BTL-Patterns/
 
-Status: **running on a real light** (ESP32-C3, 100 LEDs, WLED 16.0.1, December 2026): updating over Wi-Fi, adding patterns without a restart, the sliders and Send to my WLED light all work there. Installing on a blank ESP32-C3 over USB from the install page works too: it flashes, joins Wi-Fi and opens as WLED 16.0.1. ESP32-C3 only so far.
+Status: **running on a real light** (ESP32-C3, 100 LEDs, WLED 16.0.1, December 2026): updating over Wi-Fi, adding patterns without a restart, the sliders and Send to my WLED light all work there. Installing on a blank ESP32-C3 over USB from the install page works too: it flashes, joins Wi-Fi and opens as WLED 16.0.1. Builds for the ESP32-C3 and the classic ESP32; the classic ESP32 build has not been tried on a board yet.
 
 ## How it works
 
@@ -55,12 +55,15 @@ board file, the same way the BTL Macropad's page does.
 ```
 git clone --branch v16.0.1 https://github.com/wled/WLED
 wled/install.sh WLED            # copies the add-on and the player in, and a platformio_override.ini
-cd WLED && npm ci && pio run -e btl_c3
+cd WLED && npm ci && pio run -e btl_c3 -e btl_esp32
 ```
 
 `.github/workflows/wled.yml` does this on every change and publishes the install page from `wled/web/`.
 `wled/VERSION` is the add-on's version (also `BTL_ADDON_VERSION` in the code); `wled/WLED_TAG` is the WLED it
 is built on.
+
+On the classic ESP32 the firmware is 1,345,920 bytes in the same 1,572,864-byte slot, and its bootloader goes at
+0x1000 (the C3's goes at 0), which the install page's manifest takes care of.
 
 Size on an ESP32-C3 (WLED 16.0.1 with audioreactive): about 1,311,000 bytes with the add-on, 1,270,224 without
 (40 KB more), in a 1,572,864-byte slot.
