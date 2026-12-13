@@ -4,7 +4,7 @@ An add-on (a WLED "usermod") that plays BTL patterns on a light running [WLED](h
 Each pattern file on the light shows up in WLED's effect list as **BTL name**, next to WLED's own effects,
 and works with everything WLED already does: presets, playlists, schedules, segments, brightness, the app.
 
-Status: **builds and passes its tests on a computer; not yet tried on a real light.** ESP32-C3 first.
+Status: **running on a real light** (ESP32-C3, 100 LEDs, WLED 16.0.1, December 2026). ESP32-C3 only so far.
 
 ## How it works
 
