@@ -12,7 +12,7 @@ Thanks for making one! Every pattern in the library is checked automatically and
 
 - **Your own work**, or work you have permission to share.
 - **Names stay friendly.** Names, authors, descriptions and setting labels can't contain slurs, hate symbols or swearing. There's an automatic filter, and BTL reviews everything.
-- **Go easy on flashing.** The guideline is 3 flashes a second or fewer, with extra care for deep red. Patterns that flash faster aren't refused, but they're marked **⚠ Flashing** and never start until someone presses Play. Prefer short fades over hard snaps between bright and dark.
+- **Go easy on flashing.** Most people use these at home, so the guideline is 3 flashes a second or fewer, with extra care for deep red. DJ-style strobe effects are still accepted, and if you have something cool, please share it: patterns that flash faster aren't refused, they're marked **⚠ Flashing** and never start until someone presses Play. Where a pattern doesn't need the strobe, prefer short fades over hard snaps between bright and dark.
 - **Rules the page enforces:** patterns can't reach the internet, store anything, or freeze. Code that tries is refused.
 - By sending a pattern, you agree to share it under this repository's licence ([MIT](LICENSE)).
 
