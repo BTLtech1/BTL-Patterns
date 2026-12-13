@@ -26,7 +26,7 @@ The player stays https and sandboxed; it never talks to the pad directly (it can
 
 ## Toys
 
-`site/toys/toys.wasm` is the pad's `toy_logic.h` built with `tools/build-toys.sh` (clang, wasm32, no C library: `toys/shim/` supplies the few headers; sin/cos/exp/pow come from JavaScript). Rebuild it whenever the toys change on the pad. `site/toys/toys.json` lists them (`mode` is the pad's toy number).
+`site/toys/toys.wasm` is the pad's `toy_logic.h` built with `tools/build-toys.sh` (clang, wasm32, no C library: `toys/shim/` supplies the few headers; sin/cos/exp/pow come from JavaScript). Rebuild it whenever the toys change on the pad. `site/toys/toys.json` lists them (`mode` is the pad's toy number). A toy with `"extra": true` (and a short `"why"`) goes in the "More toys" section at the bottom: it plays much like another toy or is a bit plain, and the pad leaves it off the dial (`toy::offered` is false) but can still start it.
 
 ## Before every commit
 

@@ -34,7 +34,9 @@
       "id": "swing",
       "name": "Swing",
       "kind": "play",
-      "how": "Hangs in the middle; turn in rhythm to pump it higher"
+      "how": "Hangs in the middle; turn in rhythm to pump it higher",
+      "extra": true,
+      "why": "Plays much like Spring"
     },
     {
       "mode": 6,

@@ -198,7 +198,7 @@ test("light toys: the browser build of the pad's toy code runs every toy in toys
   assert.ok(toys.length >= 20);
   for (const t of toys) {
     const T = (await WebAssembly.instantiate(m, { env })).exports;
-    assert.equal(T.offered(t.mode), 1, t.name + " is a toy the pad offers");
+    assert.equal(T.offered(t.mode), t.extra ? 0 : 1, t.name + (t.extra ? " is an extra: off the pad's dial" : " is a toy the pad offers"));
     T.init(t.mode, 120, 7);
     let lit = 0;
     for (let f = 0; f < 90; f++) {

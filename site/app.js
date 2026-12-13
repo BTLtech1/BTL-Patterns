@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.12.2";
+  const APP_VERSION = "0.13.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -938,17 +938,26 @@
       grid);
     if (cardObserver) cardObserver.disconnect();
     cardObserver = new IntersectionObserver(entries => entries.forEach(en => { const c = en.target._card; if (en.isIntersecting) c.start(); else c.stop(); }), { rootMargin: "100px" });
+    // Extras: toys that play much like another one, or are a bit plain. They get their own section at the
+    // bottom and are left off the pad's dial, but still play here and on the lights.
+    const extras = toys.filter(t => t.extra);
+    let moreGrid = null;
+    if (extras.length) {
+      moreGrid = h("div", { class: "grid" });
+      app.append(h("div", { class: "moretoys" }, h("h2", {}, "More toys"),
+        h("p", { class: "muted" }, "These play a lot like another toy, or are a bit plain, so they're left off the pad's dial. They still work: play them here, press Play on my lights, or put one on a key.")), moreGrid);
+    }
     for (const t of toys) {
       const canvas = h("canvas", { "aria-label": "Preview of " + t.name, role: "img" });
       const card = h("div", { class: "card" }, h("a", { class: "cardlink", href: "#/t/" + t.id }, canvas,
         h("div", { class: "body" }, h("div", { class: "name" }, h("span", {}, t.name)), h("div", { class: "desc" }, t.how),
-          h("div", { class: "badges" }, h("span", { class: "badge" + (t.kind === "play" ? " ok" : "") }, TOY_KIND[t.kind] || t.kind)))));
+          h("div", { class: "badges" }, h("span", { class: "badge" + (t.kind === "play" ? " ok" : "") }, TOY_KIND[t.kind] || t.kind), t.extra && t.why ? h("span", { class: "badge" }, t.why) : null))));
       let pl = null, busy = false;
       card._card = {
         async start() { if (pl || busy) return; busy = true; try { pl = new ToyPlayer(canvas, await BTLToys.create(t.mode, 120), true); } catch (e) { log("warn", "Toy preview failed: " + e.message); } busy = false; },
         stop() { if (pl) { pl.stop(); pl = null; } },
       };
-      grid.append(card); cardObserver.observe(card);
+      (t.extra ? moreGrid : grid).append(card); cardObserver.observe(card);
     }
   }
   function knob(label, onClicks) {
@@ -987,6 +996,7 @@
           h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, t.name),
           h("div", { class: "muted", style: "font-size:14px" }, TOY_KIND[t.kind] || ""),
           h("p", {}, t.how),
+          t.extra ? h("p", { class: "muted" }, (t.why ? t.why + ", so it" : "It") + " is left off the pad's dial. Start it with Play on my lights, or put it on a key.") : null,
           t.kind === "music" ? h("p", { class: "muted" }, "Here it dances to a made-up beat. On your lights it follows what your computer plays, through the BTL Music app.") : null,
           h("div", { class: "actions" }, lightsBtn),
           h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Play on my lights opens your pad's page and starts this toy there. On the pad it runs by itself, with your real dials, no browser needed.")))));

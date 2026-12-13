@@ -14,7 +14,7 @@ enum class Mode : uint8_t {
   Paint,    // like Follow, but it leaves a rainbow trail that stays
   Wander,   // drifts around on its own (random nudges); turn the dial to push it
   Fireworks,// flick to launch a rocket up the strip (harder = higher), turn to steer, it bursts into sparks
-  Swing,    // hangs like a pendulum in the middle; turn in rhythm to pump it higher
+  Swing,    // an extra (too much like Spring): off the dial, still playable. Hangs like a pendulum in the middle; turn in rhythm to pump it higher
   Spring,   // turn to stretch a rubber band; let go and it snaps back and wobbles
   Bounce,   // LED 0 is the floor: turn to throw the ball up, it falls and bounces lower each time
   Campfire, // turn to stoke a fire at LED 0; it grows, crackles and dies down if you stop
@@ -35,15 +35,18 @@ enum class Mode : uint8_t {
   Drop,     // colour drop: bars of random lengths fall onto a stack at LED 0; turn the dial to change the falling bar's colour; land it on the same colour and both pop, the rest drop down. The second dial drops it faster
   Count
 };
-// Wander moves on its own, so it's left out: the dial never lands on it and a saved Wander becomes Ball.
-inline bool offered(Mode m) { return m != Mode::Wander && (uint8_t)m < (uint8_t)Mode::Count; }
-inline Mode usable(Mode m) { return offered(m) ? m : Mode::Ball; }
+// Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
+// Wander is retired (it moved on its own): a saved Wander becomes Ball.
+// Swing is an extra (too much like Spring): the dial never lands on it and it isn't in the order, but a key
+// or the website's "More toys" can still start it.
+inline bool offered(Mode m) { return m != Mode::Wander && m != Mode::Swing && (uint8_t)m < (uint8_t)Mode::Count; }
+inline Mode usable(Mode m) { return offered(m) || m == Mode::Swing ? m : Mode::Ball; }
 inline Mode next(Mode m) {
   do m = (Mode)(((uint8_t)m + 1) % (uint8_t)Mode::Count); while (!offered(m));
   return m;
 }
 // 1-based place in the dial's list (what the LED blinks)
-inline int place(Mode m) { return (int)m + 1 - ((uint8_t)m > (uint8_t)Mode::Wander ? 1 : 0); }
+inline int place(Mode m) { return (int)m + 1 - ((uint8_t)m > (uint8_t)Mode::Wander ? 1 : 0) - ((uint8_t)m > (uint8_t)Mode::Swing ? 1 : 0); }
 
 struct RGB { uint8_t r, g, b; };
 

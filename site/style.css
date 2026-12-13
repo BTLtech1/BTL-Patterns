@@ -176,3 +176,8 @@ ul.cautions li{color:var(--warn)}
 .gatepanel p{margin:0 0 14px}
 .gatepanel .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 @media (prefers-reduced-motion:reduce){.gatewrap .gated{transition:none}}
+
+/* "More toys": the extras under the main toy grid */
+.moretoys { margin: 44px 0 14px; }
+.moretoys h2 { margin: 0 0 6px; }
+.moretoys p { margin: 0; max-width: 70ch; }
