@@ -1,0 +1,36 @@
+/* btlfx {"btlfx": 1, "id": "police-lights", "name": "Police Lights", "version": "1.0.0", "author": "BTL",
+  "description": "Emergency lights in the colours of the country you pick: the two halves of the strip take turns flashing. The pace starts gentle; turned up it flashes fast, so mind anyone who is sensitive to flashing lights.",
+  "tags": ["party", "fast"], "leds": 150,
+  "params": [
+    {"id": "country", "label": "Country", "type": "choice", "default": 0,
+     "options": ["USA / Canada (red and blue)", "UK / Europe (blue)", "Japan (red)", "Australia (red and blue blocks)", "Road works (amber)"]},
+    {"id": "pace", "label": "Rounds a minute", "min": 10, "max": 120, "default": 40, "step": 5},
+    {"id": "twice", "label": "Double flash", "type": "toggle", "default": true},
+    {"id": "soft", "label": "Soft edges", "min": 0, "max": 1, "default": 0.35, "step": 0.05}
+  ]} */
+
+// One round: the first half flashes (once or twice), then the second half does.
+let phase = 0;
+function frame(dt) { phase += dt * params.pace / 60; }
+
+// How bright a half is, p = how far through its own turn (0 to 1).
+function flash(p) {
+  const n = params.twice ? 2 : 1;
+  const q = p * n - Math.floor(p * n);          // how far through this flash
+  const edge = 0.02 + params.soft * 0.2;        // a short fade in and out is easier on the eyes than a snap
+  return smoothstep(0, edge, q) * (1 - smoothstep(0.55 - edge, 0.55, q));
+}
+
+function pixel(i, x, y) {
+  const p = phase - Math.floor(phase);
+  const c = params.country;
+  // which side this LED belongs to: two halves, or (Australia) eight blocks that alternate
+  const side = c === 3 ? Math.floor(x * 8) % 2 : (x < 0.5 ? 0 : 1);
+  const turn = p < 0.5 ? 0 : 1;
+  const b = side === turn ? flash(turn === 0 ? p * 2 : p * 2 - 1) : 0;
+  if (c === 1) rgb(0, 0.1 * b, b);                               // blue
+  else if (c === 2) rgb(b, 0, 0);                                 // red
+  else if (c === 4) rgb(b, 0.45 * b, 0);                          // amber
+  else if (side === 0) rgb(b, 0, 0);                              // red half
+  else rgb(0, 0.05 * b, b);                                      // blue half
+}

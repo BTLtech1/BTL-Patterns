@@ -77,6 +77,12 @@
       "reviewed": true,
       "added": "2026-12-13",
       "version": "1.0.0"
+    },
+    {
+      "file": "police-lights.btlfx",
+      "reviewed": true,
+      "added": "2026-12-13",
+      "version": "1.0.0"
     }
   ]
 }

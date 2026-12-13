@@ -50,6 +50,17 @@ Uploads go through WLED's own `/upload`. The library is https and a light is htt
 a light: the light's page loads the library's player (`player.html`) in a hidden frame and asks it for the
 board file, the same way the BTL Macropad's page does.
 
+## Updating a light
+
+The light's own page (`http://<light>/btl`) checks the install page's `version.json` and, when a newer BTL build
+is out, shows **Update now**. The browser fetches the file for that board (matched by WLED's release name) and
+posts it to the light's own `/update`, the same door WLED's update screen uses, so the light's PIN and update
+lock still apply. Settings and patterns are kept. Lights on add-on 0.2.0 or older don't have the button: update
+those once by hand from the install page.
+
+The BTL builds set `WLED_REPO` to "unknown", which takes away WLED's own **Auto update** button: it would fetch
+plain WLED and the patterns would stop showing.
+
 ## Building it
 
 ```

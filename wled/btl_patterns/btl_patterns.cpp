@@ -18,7 +18,7 @@
 #include "btl_page.h"
 #endif
 
-#define BTL_ADDON_VERSION "0.2.0"   // keep in step with wled/VERSION
+#define BTL_ADDON_VERSION "0.3.0"   // keep in step with wled/VERSION
 #define BTL_SLOTS      8            // effects kept in WLED's list (more files than this are not listed)
 #define BTL_MAX_FILE   24576        // biggest .btlp read
 #define BTL_MAX_META   4000         // biggest header (name and settings) in a .btlp
@@ -54,7 +54,7 @@ int      extraFiles = 0;            // .btlp files that found no free slot
 uint32_t lastScanMs = 0;
 volatile bool wantScan = false;     // asked for by the page (web requests run beside the lights, so they only leave notes)
 char     wantDelete[36] = "";
-char     listJson[1024] = "{\"gen\":0,\"max\":8,\"extra\":0,\"items\":[]}";
+char     listJson[1024] = "{\"v\":\"" BTL_ADDON_VERSION "\",\"gen\":0,\"max\":8,\"extra\":0,\"items\":[]}";
 
 btl::Vm*  vm = nullptr;
 uint32_t* arena = nullptr;
@@ -217,7 +217,7 @@ void writeMap() {
   f.close();
 }
 void makeList() {
-  size_t at = snprintf(listJson, sizeof(listJson), "{\"gen\":%u,\"max\":%d,\"extra\":%d,\"items\":[", (unsigned)scanGen, BTL_SLOTS, extraFiles);
+  size_t at = snprintf(listJson, sizeof(listJson), "{\"v\":\"" BTL_ADDON_VERSION "\",\"gen\":%u,\"max\":%d,\"extra\":%d,\"items\":[", (unsigned)scanGen, BTL_SLOTS, extraFiles);
   bool first = true;
   for (int i = 0; i < BTL_SLOTS; i++) {
     if (!slots[i].used || at > sizeof(listJson) - 120) continue;

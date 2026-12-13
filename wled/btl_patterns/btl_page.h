@@ -8,23 +8,25 @@ static const char BTL_PAGE[] PROGMEM = R"BTLPAGE(<!doctype html><html lang="en">
 <style>body{font:16px/1.45 system-ui,sans-serif;background:#111;color:#eee;max-width:560px;margin:0 auto;padding:18px}h1{font-size:22px;margin:0 0 10px}
 button{font:inherit;background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:8px;padding:7px 12px;cursor:pointer}button.m{background:#e8a33d;color:#111;border-color:#e8a33d}button:disabled{opacity:.5}
 ul{list-style:none;padding:0}li{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #2a2a2a}li span{flex:1}
-#msg{min-height:1.5em;color:#e8a33d}#ask{border:1px solid #e8a33d;border-radius:10px;padding:12px;margin:10px 0}.q{color:#999;font-size:14px}a{color:#e8a33d}</style>
+#msg{min-height:1.5em;color:#e8a33d}#ask,#up{border:1px solid #e8a33d;border-radius:10px;padding:12px;margin:10px 0}.q{color:#999;font-size:14px}a{color:#e8a33d}</style>
 <h1>BTL patterns on this light</h1>
 <div id="ask" hidden><div id="askt"></div><p><button class="m" id="yes">Add it</button> <button id="no">No</button></p></div>
+<div id="up" hidden><div id="upt"></div><p><button class="m" id="upb">Update now</button></p></div>
 <div id="msg" role="status"></div>
 <ul id="l"></ul>
 <p><button id="fb">Add a pattern file</button><input id="f" type="file" accept=".btlp" multiple hidden></p>
 <p class="q">Each pattern shows in the light's effect list as "BTL" and its name. Reload the light's own page to see new ones. Speed is the pattern's clock; the other sliders are the pattern's settings.</p>
 <p class="q">More patterns: <a id="lib" target="_blank" rel="noopener">the BTL pattern library</a> (press "Send to my WLED light" on a pattern).</p>
+<p class="q" id="ver"></p>
 <p><a href="/">Back to the light's controls</a></p>
 <script>
-const LIB="https://btltech1.github.io/btl-macropad/patterns/",ORIGIN=new URL(LIB).origin,$=i=>document.getElementById(i);
-let gen=-1,frame=null,route="",agreed=false,max=8;
+const SITE="https://btltech1.github.io/BTL-Patterns/",LIB="https://btltech1.github.io/btl-macropad/patterns/",ORIGIN=new URL(LIB).origin,$=i=>document.getElementById(i);
+let gen=-1,frame=null,route="",agreed=false,max=8,mine="";
 $("lib").href=LIB;
 const say=t=>{$("msg").textContent=t};
 const locked="This light is locked with a PIN. Unlock it on the light's own page, then try again.";
 function btn(t,f,m){const b=document.createElement("button");b.textContent=t;b.onclick=f;if(m)b.className="m";return b}
-async function list(){const d=await(await fetch("/btl/list",{cache:"no-store"})).json();gen=d.gen;max=d.max;const l=$("l");l.textContent="";
+async function list(){const d=await(await fetch("/btl/list",{cache:"no-store"})).json();gen=d.gen;max=d.max;mine=d.v||"";const l=$("l");l.textContent="";
   for(const it of d.items){const li=document.createElement("li"),s=document.createElement("span");s.textContent=it.name;li.append(s,btn("Play",()=>play(it)),btn("Remove",()=>del(it)));l.append(li)}
   if(!d.items.length){const li=document.createElement("li");li.className="q";li.textContent="None yet.";l.append(li)}
   if(d.extra)say(d.extra+" more pattern file"+(d.extra>1?"s are":" is")+" on the light, but it lists "+d.max+" at most. Remove one to make room.");
@@ -57,6 +59,27 @@ addEventListener("message",async e=>{if(!frame||e.source!==frame.contentWindow||
   else if(m.type=="error"){frame.remove();frame=null;say(String(m.why||"The library couldn't make it.").slice(0,200))}});
 function fromHash(){const m=/^#add(\/[ps]\/[^&]{1,6000})(&ok)?$/.exec(location.hash);if(!m)return;route=m[1];agreed=!!m[2];history.replaceState(null,"",location.pathname);
   ask("Add this pattern from the BTL pattern library to this light?","Add it",fetchPattern)}
+// Updates: the install page says which BTL build is newest and which file is for which board. The browser
+// fetches the file and hands it to the light's own update door (/update), the same one WLED's update page uses.
+const newer=(a,b)=>{a=String(a).split(".").map(Number);b=String(b).split(".").map(Number);for(let i=0;i<3;i++){if((a[i]||0)!=(b[i]||0))return(a[i]||0)>(b[i]||0)}return false};
+async function checkUpdate(){$("ver").textContent="BTL add-on "+mine+".";let v,info;
+  try{v=await(await fetch(SITE+"version.json",{cache:"no-store"})).json();info=await(await fetch("/json/info",{cache:"no-store"})).json()}catch(e){return}
+  if(!v||!v.version||!mine||!newer(v.version,mine)){$("ver").textContent="BTL add-on "+mine+": up to date.";return}
+  const file=v.files&&v.files[info.release];$("up").hidden=false;
+  if(!file||String(info.ver).split(".")[0]!=String(v.wled).split(".")[0]){$("upt").textContent="A newer BTL build is out ("+v.version+", on WLED "+v.wled+"; this light has "+mine+" on WLED "+info.ver+"). It can't be put on from here.";$("upb").textContent="Open the install page";$("upb").onclick=()=>open(SITE,"_blank");return}
+  $("upt").textContent="A newer BTL build is out: "+v.version+" (this light has "+mine+"). Your settings and patterns are kept.";
+  $("upb").onclick=()=>update(SITE+file,v.version)}
+async function update(url,want){const b=$("upb");b.disabled=true;let blob;
+  try{$("upt").textContent="Getting the new build…";const r=await fetch(url,{cache:"no-store"});if(!r.ok)throw 0;blob=await r.blob();if(blob.size<500000)throw 0}
+  catch(e){$("upt").textContent="Couldn't get the new build. Check this phone or computer is online, then try again.";b.disabled=false;return}
+  $("upt").textContent="Sending it to the light… Don't unplug the light.";
+  const fd=new FormData();fd.append("update",new File([blob],url.split("/").pop(),{type:"application/octet-stream"}));
+  let r;try{r=await fetch("/update",{method:"POST",body:fd})}catch(e){r=null}
+  if(r&&r.status==401){$("upt").textContent="The light refused the update: it's locked with a PIN, or updates are locked on it. Unlock it under Config, Security & Updates, then try again.";b.disabled=false;return}
+  if(r&&!r.ok){$("upt").textContent="The light didn't accept the new build, and keeps running the one it has.";b.disabled=false;return}
+  $("upt").textContent="The light is restarting with the new build…";
+  for(let i=0;i<40;i++){await new Promise(z=>setTimeout(z,3000));try{const d=await(await fetch("/btl/list",{cache:"no-store"})).json();if(d.v==want){location.reload();return}}catch(e){}}
+  $("upt").textContent="The light hasn't come back with the new build. Reload this page in a minute; if it still shows "+mine+", try again."}
 addEventListener("hashchange",fromHash);
-list().then(fromHash,()=>say("Couldn't read the light's list."));
+list().then(()=>{fromHash();checkUpdate()},()=>say("Couldn't read the light's list."));
 </script></html>)BTLPAGE";
