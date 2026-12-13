@@ -37,21 +37,22 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-${{ env.WLED_TAG }}-c3-esp32
-      - name: Put the add-on in and build (ESP32-C3 and classic ESP32)
+          key: pio-${{ env.WLED_TAG }}-c3-esp32-s3
+      - name: Put the add-on in and build (ESP32-C3, classic ESP32, ESP32-S3)
         run: |
           pip install -q platformio
           bash wled/install.sh "$RUNNER_TEMP/WLED"
           cd "$RUNNER_TEMP/WLED"
           npm ci --silent
-          pio run -e btl_c3 -e btl_esp32
+          pio run -e btl_c3 -e btl_esp32 -e btl_s3 -e btl_s3_16
       - name: Check they fit and collect the files
         run: |
-          SLOT=1572864    # the app slot in WLED's 4 MB layout (tools/WLED_ESP32_4MB_1MB_FS.csv)
+          # app slot: 1572864 in WLED's 4 MB layout (tools/WLED_ESP32_4MB_1MB_FS.csv), 3145728 in the 16 MB one
           mkdir -p out/firmware
-          # build folder, name in the file names, the chip's name in WLED's release name
-          for row in "btl_c3 c3 ESP32-C3" "btl_esp32 esp32 ESP32"; do
+          # build folder, name in the file names, the board's name in the update file, app slot
+          for row in "btl_c3 c3 ESP32-C3 1572864" "btl_esp32 esp32 ESP32 1572864" "btl_s3 s3 ESP32-S3_4MB 1572864" "btl_s3_16 s3-16 ESP32-S3_16MB 3145728"; do
             set -- $row
+            SLOT=$4
             B="$RUNNER_TEMP/WLED/.pio/build/$1"
             OTA="WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_$3.bin"
             SIZE=$(stat -c %s "$B/firmware.bin")
@@ -63,10 +64,10 @@ jobs:
             cp "$B/partitions.bin" "out/firmware/partitions-$2.bin"
           done
           cp ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin out/firmware/boot_app0.bin
-          cp wled/web/index.html wled/web/manifest.json out/
+          cp wled/web/index.html wled/web/manifest.json wled/web/manifest-s3-16.json out/
           MAJOR="${WLED_TAG#v}"; MAJOR="${MAJOR%%.*}"
-          sed -i "s|__VERSION__|$BTL_VERSION|g; s|__OTA_C3__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-C3.bin|g; s|__OTA_ESP32__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32.bin|g; s|__WLED_TAG__|$WLED_TAG|g; s|__WLED_MAJOR__|$MAJOR|g; s|__WLED__|${WLED_TAG#v}|g; s|__LIBRARY__|https://btltech1.github.io/btl-macropad/patterns/|g" out/index.html out/manifest.json
-          if grep -n "__[A-Z0-9_]*__" out/index.html out/manifest.json; then echo "::error::A placeholder was left in the page"; exit 1; fi
+          sed -i "s|__VERSION__|$BTL_VERSION|g; s|__OTA_C3__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-C3.bin|g; s|__OTA_ESP32__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32.bin|g; s|__OTA_S3__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-S3_4MB.bin|g; s|__OTA_S3_16__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-S3_16MB.bin|g; s|__WLED_TAG__|$WLED_TAG|g; s|__WLED_MAJOR__|$MAJOR|g; s|__WLED__|${WLED_TAG#v}|g; s|__LIBRARY__|https://btltech1.github.io/btl-macropad/patterns/|g" out/index.html out/manifest.json out/manifest-s3-16.json
+          if grep -n "__[A-Z0-9_]*__" out/index.html out/manifest.json out/manifest-s3-16.json; then echo "::error::A placeholder was left in the page"; exit 1; fi
           ls -l out out/firmware
       - uses: actions/upload-pages-artifact@v3
         with:

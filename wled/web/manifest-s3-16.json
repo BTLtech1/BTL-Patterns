@@ -1,0 +1,14 @@
+{
+  "name": "BTL build of WLED (ESP32-S3, 16 MB)",
+  "version": "__VERSION__",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 20,
+  "builds": [
+    {"chipFamily": "ESP32-S3", "parts": [
+      {"path": "firmware/bootloader-s3-16.bin", "offset": 0},
+      {"path": "firmware/partitions-s3-16.bin", "offset": 32768},
+      {"path": "firmware/boot_app0.bin", "offset": 57344},
+      {"path": "firmware/__OTA_S3_16__", "offset": 65536}
+    ] }
+  ]
+}

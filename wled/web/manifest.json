@@ -4,17 +4,23 @@
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 20,
   "builds": [
-    { "chipFamily": "ESP32-C3", "parts": [
-      { "path": "firmware/bootloader-c3.bin", "offset": 0 },
-      { "path": "firmware/partitions-c3.bin", "offset": 32768 },
-      { "path": "firmware/boot_app0.bin", "offset": 57344 },
-      { "path": "firmware/__OTA_C3__", "offset": 65536 }
+    {"chipFamily": "ESP32-C3", "parts": [
+      {"path": "firmware/bootloader-c3.bin", "offset": 0},
+      {"path": "firmware/partitions-c3.bin", "offset": 32768},
+      {"path": "firmware/boot_app0.bin", "offset": 57344},
+      {"path": "firmware/__OTA_C3__", "offset": 65536}
     ] },
-    { "chipFamily": "ESP32", "parts": [
-      { "path": "firmware/bootloader-esp32.bin", "offset": 4096 },
-      { "path": "firmware/partitions-esp32.bin", "offset": 32768 },
-      { "path": "firmware/boot_app0.bin", "offset": 57344 },
-      { "path": "firmware/__OTA_ESP32__", "offset": 65536 }
+    {"chipFamily": "ESP32", "parts": [
+      {"path": "firmware/bootloader-esp32.bin", "offset": 4096},
+      {"path": "firmware/partitions-esp32.bin", "offset": 32768},
+      {"path": "firmware/boot_app0.bin", "offset": 57344},
+      {"path": "firmware/__OTA_ESP32__", "offset": 65536}
+    ] },
+    {"chipFamily": "ESP32-S3", "parts": [
+      {"path": "firmware/bootloader-s3.bin", "offset": 0},
+      {"path": "firmware/partitions-s3.bin", "offset": 32768},
+      {"path": "firmware/boot_app0.bin", "offset": 57344},
+      {"path": "firmware/__OTA_S3__", "offset": 65536}
     ] }
   ]
 }
