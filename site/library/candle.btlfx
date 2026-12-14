@@ -1,5 +1,5 @@
-/* btlfx {"btlfx": 1, "id": "candle", "name": "Candle", "version": "1.0.0", "author": "BTL",
-  "description": "Every LED is its own little candle flame: warm, steady most of the time, and it can waver in the wind.",
+/* btlfx {"btlfx": 1, "id": "candle", "name": "Candle", "version": "1.1.0", "author": "BTL",
+  "description": "Every LED is its own little candle flame: warm and steady with no wind, and the more wind you give it the more the flames flicker and lean as draughts pass along the strip.",
   "tags": ["warm", "calm", "amber"], "leds": 60,
   "params": [
     {"id": "warmth", "label": "Flame colour (red to yellow)", "min": 0, "max": 1, "default": 0.5, "step": 0.01},
@@ -7,19 +7,35 @@
     {"id": "glow", "label": "Brightness", "min": 0.2, "max": 1, "default": 0.8, "step": 0.01}
   ]} */
 
-let gust = 0, gustTarget = 0, tt = 0;
+let gust = 0, gustTarget = 0, tt = 0, drift = 0, flick = 0;
 
 function frame(dt, t) {
   tt += dt;
-  // now and then a gust of wind: all flames waver together for a moment
-  if (random() < dt * 0.15) gustTarget = params.draft;
-  gustTarget *= Math.pow(0.4, dt);
-  gust += (gustTarget - gust) * Math.min(1, dt * 3);
+  const wind = params.draft;
+  // the air moves along the strip, faster in more wind
+  drift += dt * (0.4 + wind * 3);
+  // now and then a gust: every flame ducks together for a moment. More wind, more gusts.
+  if (random() < dt * (0.05 + wind * 0.45)) gustTarget = wind;
+  gustTarget *= Math.pow(0.5, dt);
+  gust += (gustTarget - gust) * Math.min(1, dt * 4);
+  // each flame's own flicker: slow in still air, quick in wind (counted up here so a change of wind never makes it jump)
+  flick += dt * (0.6 + wind * 4 + gust * 3);
 }
 
+// noise() stays close to the middle (mostly 0.35 to 0.65). Stretched out to the full 0 to 1, so the flames
+// really do dip and recover.
+function wobble(v) { return clamp((noise(v) - 0.5) * 3 + 0.5, 0, 1); }
+
 function pixel(i, x, y) {
-  const own = noise(i * 7.3 + tt * (0.6 + gust * 3));
-  const shake = noise(i * 3.1 + tt * 9) * gust;
-  const v = params.glow * (0.78 + own * 0.22 - shake * 0.35);
-  hsv(0.03 + params.warmth * 0.07 + (own - 0.5) * 0.01, 0.95 - own * 0.1, v);
+  const wind = params.draft;
+  // each flame's own flicker: slight in still air, deep in wind
+  const own = wobble(i * 7.3 + flick);
+  // a draught passing along the strip: neighbouring flames dip one after another, so you can see it travel
+  const wave = wobble(i * 0.22 - drift);
+  const shake = wobble(i * 3.1 + tt * 9) * gust;
+  const dip = own * (0.14 + wind * 0.3) + wave * wind * 0.4 + shake * 0.35;
+  // Brightness scales the whole flame and nothing else, so the colour is the same at any setting.
+  // A flame that dips glows a touch redder, like a real one.
+  const v = params.glow * Math.max(0.3, 1 - dip * 0.8);   // a flame ducks low in a gust but never goes out
+  hsv(0.03 + params.warmth * 0.07 - dip * 0.012, 0.95 - own * 0.08, v);
 }
