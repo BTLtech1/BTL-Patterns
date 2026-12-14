@@ -72,7 +72,7 @@ jobs:
           python3 -c "import json,os;d=json.load(open('out/version.json'));[os.stat('out/'+f) for f in d['files'].values()];print(d)"
           cp wled/web/index.html wled/web/manifest.json wled/web/manifest-s3-16.json out/
           MAJOR="${WLED_TAG#v}"; MAJOR="${MAJOR%%.*}"
-          sed -i "s|__VERSION__|$BTL_VERSION|g; s|__OTA_C3__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-C3.bin|g; s|__OTA_ESP32__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32.bin|g; s|__OTA_S3__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-S3_4MB.bin|g; s|__OTA_S3_16__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-S3_16MB.bin|g; s|__WLED_TAG__|$WLED_TAG|g; s|__WLED_MAJOR__|$MAJOR|g; s|__WLED__|${WLED_TAG#v}|g; s|__LIBRARY__|https://btltech1.github.io/btl-macropad/patterns/|g" out/index.html out/manifest.json out/manifest-s3-16.json
+          sed -i "s|__VERSION__|$BTL_VERSION|g; s|__OTA_C3__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-C3.bin|g; s|__OTA_ESP32__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32.bin|g; s|__OTA_S3__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-S3_4MB.bin|g; s|__OTA_S3_16__|WLED_${WLED_TAG#v}_BTL_${BTL_VERSION}_ESP32-S3_16MB.bin|g; s|__WLED_TAG__|$WLED_TAG|g; s|__WLED_MAJOR__|$MAJOR|g; s|__WLED__|${WLED_TAG#v}|g; s|__LIBRARY__|https://btlstudios.org/patterns/|g" out/index.html out/manifest.json out/manifest-s3-16.json
           if grep -n "__[A-Z0-9_]*__" out/index.html out/manifest.json out/manifest-s3-16.json; then echo "::error::A placeholder was left in the page"; exit 1; fi
           ls -l out out/firmware
       - uses: actions/upload-pages-artifact@v3

@@ -20,9 +20,9 @@ ul{list-style:none;padding:0}li{display:flex;gap:8px;align-items:center;padding:
 <p class="q" id="ver"></p>
 <p><a href="/">Back to the light's controls</a></p>
 <script>
-const SITE="https://btltech1.github.io/BTL-Patterns/",LIB="https://btltech1.github.io/btl-macropad/patterns/",ORIGIN=new URL(LIB).origin,$=i=>document.getElementById(i);
-let gen=-1,frame=null,route="",agreed=false,max=8,mine="";
-$("lib").href=LIB;
+const SITE="https://btltech1.github.io/BTL-Patterns/",LIBS=["https://btlstudios.org/patterns/","https://btltech1.github.io/btl-macropad/patterns/"],$=i=>document.getElementById(i);
+let gen=-1,frame=null,route="",agreed=false,max=8,mine="",libAt=0;
+$("lib").href=LIBS[0];
 const say=t=>{$("msg").textContent=t};
 const locked="This light is locked with a PIN. Unlock it on the light's own page, then try again.";
 function btn(t,f,m){const b=document.createElement("button");b.textContent=t;b.onclick=f;if(m)b.className="m";return b}
@@ -49,16 +49,19 @@ $("fb").onclick=()=>$("f").click();
 $("f").onchange=async e=>{for(const f of e.target.files)await put(fileName(f.name)+".btlp",new Uint8Array(await f.arrayBuffer()),f.name);e.target.value=""};
 // ---- a pattern sent from the library: /btl#add/p/<id> (or /s/<shared>), "&ok" when flashing was already agreed
 function ask(text,yes,go){$("askt").textContent=text;$("yes").textContent=yes;$("ask").hidden=false;$("yes").onclick=()=>{$("ask").hidden=true;go()};$("no").onclick=()=>{$("ask").hidden=true;say("")}}
-function fetchPattern(){say("Getting the pattern from the library…");
-  if(frame)frame.remove();frame=document.createElement("iframe");frame.hidden=true;frame.src=LIB+"player.html";document.body.append(frame);
-  setTimeout(()=>{if(frame&&$("msg").textContent.startsWith("Getting"))say("Couldn't reach the pattern library. Is this device online?")},20000)}
-addEventListener("message",async e=>{if(!frame||e.source!==frame.contentWindow||e.origin!==ORIGIN)return;const m=e.data||{};if(!m.btlfx)return;
-  if(m.type=="hello")frame.contentWindow.postMessage({btlfx:1,type:"compile",route,ok:agreed},ORIGIN);
-  else if(m.type=="asksave")ask("⚠ "+String(m.name||"This pattern").slice(0,48)+" contains flashing (faster than 3 a second), which can trigger seizures in people with photosensitive epilepsy. Add it to this light anyway?","Add it anyway",()=>{agreed=true;fetchPattern()});
+// The library's player (a hidden page) makes the board file. It comes from btlstudios.org; if that doesn't answer
+// in 8 seconds (down, or it won't load inside this page), the copy on GitHub is tried before giving up.
+function fetchPattern(n){libAt=n>0?n:0;say("Getting the pattern from the library…");
+  if(frame)frame.remove();const f=frame=document.createElement("iframe");f.hidden=true;f.src=LIBS[libAt]+"player.html";document.body.append(f);
+  setTimeout(()=>{if(frame!==f||f.hi)return;if(libAt+1<LIBS.length)fetchPattern(libAt+1);else{f.remove();frame=null;say("Couldn't reach the pattern library. Is this device online?")}},8000);
+  setTimeout(()=>{if(frame===f&&$("msg").textContent.startsWith("Getting")){f.remove();frame=null;say("The pattern library didn't finish. Try again.")}},30000)}
+addEventListener("message",async e=>{const ORIGIN=new URL(LIBS[libAt]).origin;if(!frame||e.source!==frame.contentWindow||e.origin!==ORIGIN)return;const m=e.data||{};if(!m.btlfx)return;
+  if(m.type=="hello"){frame.hi=1;frame.contentWindow.postMessage({btlfx:1,type:"compile",route,ok:agreed},ORIGIN)}
+  else if(m.type=="asksave")ask("⚠ "+String(m.name||"This pattern").slice(0,48)+" contains flashing (faster than 3 a second), which can trigger seizures in people with photosensitive epilepsy. Add it to this light anyway?","Add it anyway",()=>{agreed=true;fetchPattern(libAt)});
   else if(m.type=="compiled"){const bytes=new Uint8Array(m.file.buffer||m.file);frame.remove();frame=null;await put(fileName(m.id)+".btlp",bytes,String(m.name||m.id).slice(0,48))}
   else if(m.type=="error"){frame.remove();frame=null;say(String(m.why||"The library couldn't make it.").slice(0,200))}});
 function fromHash(){const m=/^#add(\/[ps]\/[^&]{1,6000})(&ok)?$/.exec(location.hash);if(!m)return;route=m[1];agreed=!!m[2];history.replaceState(null,"",location.pathname);
-  ask("Add this pattern from the BTL pattern library to this light?","Add it",fetchPattern)}
+  ask("Add this pattern from the BTL pattern library to this light?","Add it",()=>fetchPattern(0))}
 // Updates: the install page says which BTL build is newest and which file is for which board. The browser
 // fetches the file and hands it to the light's own update door (/update), the same one WLED's update page uses.
 const newer=(a,b)=>{a=String(a).split(".").map(Number);b=String(b).split(".").map(Number);for(let i=0;i<3;i++){if((a[i]||0)!=(b[i]||0))return(a[i]||0)>(b[i]||0)}return false};

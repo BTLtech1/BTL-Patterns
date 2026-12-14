@@ -2,7 +2,7 @@
 
 Light patterns for WLED LED strips. Preview them on a virtual strip, check they're safe, download them, and share them with a link.
 
-**Live page:** https://btlstudios.org/patterns/ (also at https://btltech1.github.io/btl-macropad/patterns/)
+**Live page:** https://btlstudios.org/patterns/
 
 ## What's here
 
