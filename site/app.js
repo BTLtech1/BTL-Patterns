@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.18.0";
+  const APP_VERSION = "0.19.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -93,8 +93,24 @@
     const bass = band(30, 200), mid = band(200, 2000), high = band(2000, 8000);
     a.avg = a.avg * 0.97 + bass * 0.03;
     let beat = 0;
-    if (bass > a.avg * 1.35 && bass > 0.25 && t - a.beatT > 0.25) { beat = 1; a.beatT = t; }
+    // (its own clock: several previews ask, each with a different idea of the time)
+    const now = performance.now() / 1000;
+    if (bass > a.avg * 1.35 && bass > 0.25 && now - a.beatT > 0.25) { beat = 1; a.beatT = now; }
     return { beat, bass, mid, high, level: Math.min(1, (bass + mid + high) / 2) };
+  }
+  // For the pad's two music toys: what the page hears right now, with six bands for the level bars, or
+  // nothing when the sound is the pretend beat (the toys then use their own made-up beat) or off. Worked out
+  // once per frame and shared, so a beat isn't used up by the first toy that asks.
+  let toyHeard = null, toyHeardAt = -1;
+  function toySound() {
+    if ((audioSrc.mode !== "mic" && audioSrc.mode !== "pc") || !audioSrc.an) return null;
+    const now = performance.now();
+    if (toyHeard && now - toyHeardAt < 8) return toyHeard;
+    const a = micAudio(now / 1000), an = audioSrc, hz = an.ctx.sampleRate / 2 / an.bins.length;
+    const band = (lo, hi) => { let s = 0, n = 0; for (let i = Math.floor(lo / hz); i <= Math.min(an.bins.length - 1, Math.ceil(hi / hz)); i++) { s += an.bins[i]; n++; } return n ? s / n / 255 : 0; };
+    a.bands = [band(30, 90), band(90, 250), band(250, 700), band(700, 2000), band(2000, 5000), band(5000, 12000)];
+    toyHeard = a; toyHeardAt = now;
+    return a;
   }
   // "pc" = whatever the computer is playing, through the browser's "share" box (a tab's sound, or the whole
   // computer's on Windows). Desktop Chrome and Edge can do it; phones, Safari and Firefox can't share sound.
@@ -538,6 +554,7 @@
         if (pl) { pl.stop(); pl = null; }
         const turn = ++turnNo;
         if (tab === "toys") {                        // a toy: the pad's own code, playing itself with pretend hands
+          soundRow.hidden = item.kind !== "music";
           nameLink.textContent = item.name; nameLink.href = "#/t/" + item.id;
           desc.textContent = item.how || "";
           count.textContent = (k % list.length + 1) + " of " + list.length;
@@ -559,8 +576,8 @@
       };
       const paint = () => {
         put(tabs, tabBtn("featured", picks.length ? "BTL's picks" : "Featured"), lists.music.length ? tabBtn("music", "♫ Moves to music") : null, lists.toys.length ? tabBtn("toys", "Toys") : null);
-        soundRow.hidden = tab !== "music";
-        if (tab === "music") sound.value = audioSrc.mode === "mic" || audioSrc.mode === "pc" ? audioSrc.mode : "demo";
+        soundRow.hidden = tab !== "music";            // (on the Toys tab, show() brings it back for the music toys)
+        if (tab !== "featured") sound.value = audioSrc.mode === "mic" || audioSrc.mode === "pc" ? audioSrc.mode : "demo";
         show();
       };
       const step = d => { const n = lists[tab].length; k = (k + d + n) % n; show(); };
@@ -599,8 +616,9 @@
     loadVotes().then(v => { votes = v; if (v.size) { paintChips(); render(); } });
     if (window.BTLToys) BTLToys.list().then(all => {
       if (!grid.isConnected) return;
-      // music toys need the BTL Music app and the LED finder is a setting-up tool: neither shows anything here
-      toyList = all.filter(t => t.kind === "play" || t.kind === "auto");
+      // every toy, the LED finder included. The two music toys dance to a made-up beat, or to the microphone
+      // or computer audio when Sound is set to one of those.
+      toyList = all.slice();
       if (hero && hero.setToys) hero.setToys(toyList.filter(t => !t.extra));
       paintChips();
     }).catch(e => log("warn", "The toys couldn't load for the library: " + e.message));
@@ -1016,6 +1034,7 @@
       this.view = new LedView(canvas, { diffuser: prefs.diffuser });
       this.view.setLayout(BT.makeLayout("strip", toy.N));
       this.toy = toy; this.demo = demo; this.last = 0; this.next = 0.6; this.t = 0; this.ready = true;
+      toy.sound = toySound;                          // the music toys follow the page's Sound choice
       players.add(this); startLoop();
     }
     tick(now) {
@@ -1104,13 +1123,16 @@
       h("div", { class: "detail" },
         h("div", { class: "stage" }, canvas,
           h("div", { class: "toybar" }, knob("Toy dial", n => pl && pl.toy.turn(n)), knob("Second dial", n => pl && pl.toy.turn2(n)),
-            h("div", { class: "actions" }, altBtn, h("button", { class: "btn", type: "button", onclick: start }, "Start again"), ledsSel))),
+            h("div", { class: "actions" }, altBtn, h("button", { class: "btn", type: "button", onclick: start }, "Start again"), ledsSel,
+              t.kind === "music" ? h("label", { class: "muted", style: "display:flex;gap:6px;align-items:center;font-size:14px" }, "Sound",
+                h("select", { "data-sound": "1", "aria-label": "Sound", onchange: async e => { e.target.value = await setAudioMode(e.target.value); } },
+                  [["demo", "Pretend beat"], ["mic", "Microphone"], PC_AUDIO ? ["pc", "Computer audio"] : null].filter(Boolean).map(([v, l]) => h("option", { value: v, selected: audioSrc.mode === v }, l)))) : null))),
         h("div", { class: "side" }, h("div", { class: "panel" },
           h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, t.name),
           h("div", { class: "muted", style: "font-size:14px" }, TOY_KIND[t.kind] || ""),
           h("p", {}, t.how),
           t.extra ? h("p", { class: "muted" }, (t.why ? t.why + ", so it" : "It") + " is left off the pad's dial. Start it with Play on my lights, or put it on a key.") : null,
-          t.kind === "music" ? h("p", { class: "muted" }, "Here it dances to a made-up beat. On your lights it follows what your computer plays, through the BTL Music app.") : null,
+          t.kind === "music" ? h("p", { class: "muted" }, "Here it dances to a made-up beat, or to real sound: pick Microphone", PC_AUDIO ? " or Computer audio" : "", " under Sound. On your lights it follows what your computer plays, through the BTL Music app.") : null,
           h("div", { class: "actions" }, lightsBtn),
           h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Play on my lights opens your pad's page and starts this toy there. On the pad it runs by itself, with your real dials, no browser needed.")))));
     document.title = t.name + " · BTL toys";

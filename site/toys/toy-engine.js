@@ -31,6 +31,25 @@
     } else if (Math.abs(ph - 0.5) < dt / beat) T.music_hit(0, 0, 0.6, 0, 0);   // off-beat hi-hat
   }
 
+  // Real sound for the two music toys: what the page hears (microphone or computer audio), turned into the
+  // same messages the BTL Music app sends the pad. a = {level, bass, mid, high, beat, bands[6]}, all 0 to 1.
+  function musicLive(toy, a, t) {
+    const T = toy.T, m = toy.m || (toy.m = { swell: 0, hi: 0, mid: 0, last: 0, gap: 0.5, pos: 0, hue: 0 });
+    m.swell += (a.level - m.swell) * 0.02;                     // the slow rise and fall of the song
+    m.hue = (m.hue + a.mid * 0.6 + 0.05) % 256;                // the colour drifts on, faster when there's more going on
+    T.music_levels(a.level, a.bass, m.swell, m.hue | 0);
+    if (toy.mode === 20 && a.bands) T.music_bands(a.bands[0], a.bands[1], a.bands[2], a.bands[3], a.bands[4], a.bands[5]);
+    const hat = a.high > m.hi * 1.4 && a.high > 0.15, clap = a.mid > m.mid * 1.35 && a.mid > 0.2;
+    m.hi += (a.high - m.hi) * 0.1; m.mid += (a.mid - m.mid) * 0.1;
+    if (a.beat) {
+      if (m.last && t - m.last < 1.5) m.gap += ((t - m.last) - m.gap) * 0.3;   // the time between beats, smoothed
+      m.last = t; m.pos = (m.pos + 1) % 4;
+      T.music_tempo(1, Math.max(60, Math.min(180, Math.round(60 / m.gap))));
+      T.music_beat(m.pos);
+      T.music_hit(1, clap ? 0.8 : 0, hat ? 0.5 : 0, 0, 0);
+    } else if (hat || clap) T.music_hit(0, clap ? 0.8 : 0, hat ? 0.5 : 0, 0, 0);
+  }
+
   class Toy {
     constructor(inst, mode, leds) {
       this.T = inst.exports; this.mode = mode; this.t = 0;
@@ -43,7 +62,11 @@
     hasAlt() { return !!this.T.has_alt(); }
     // One frame: returns a fresh copy of the RGB bytes (N * 3)
     step(dt) {
-      if (this.mode === 19 || this.mode === 20) musicDemo(this.T, this.t, dt, this.mode);
+      if (this.mode === 19 || this.mode === 20) {
+        // this.sound (set by the page) gives what the page hears right now, or nothing for the made-up beat
+        const a = this.sound ? this.sound(this.t) : null;
+        if (a) musicLive(this, a, this.t); else musicDemo(this.T, this.t, dt, this.mode);
+      }
       this.T.step(dt); this.t += dt;
       return new Uint8Array(this.T.memory.buffer, this.T.frame(), this.N * 3).slice();
     }
