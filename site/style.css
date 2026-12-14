@@ -108,7 +108,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(
 @media (max-width:600px){.card canvas{height:80px}
   h1{font-size:28px}.intro{gap:10px;margin-bottom:6px}.intro p{font-size:15px}.cta{display:none}.mobile-dl{display:block}
   .bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:10px 0 14px}
-  .bar label span{display:none}.bar label select{width:100%}.bar input[type=search]{grid-column:1/-1;width:100%}
+  .bar label span{display:none}.bar label select{width:100%}.bar label.hazelab{grid-column:1/-1}.bar label.hazelab span{display:inline}.bar label.hazelab input.haze{flex:1;width:auto}.bar input[type=search]{grid-column:1/-1;width:100%}
   .bar .chips{grid-column:1/-1;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.chip{flex:none}nav a{padding:8px 7px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){.brand::before{box-shadow:none}}
 .soundnote{margin:0;padding:8px 10px;border-top:1px solid var(--line);font-size:13.5px;line-height:1.45;color:var(--mute);background:var(--panel)}
@@ -181,3 +181,6 @@ ul.cautions li{color:var(--warn)}
 .moretoys { margin: 44px 0 14px; }
 .moretoys h2 { margin: 0 0 6px; }
 .moretoys p { margin: 0; max-width: 70ch; }
+
+/* the "Preview reflections/haze" slider in the bars above the previews */
+input.haze { width: 110px; vertical-align: middle; accent-color: var(--acc); }
