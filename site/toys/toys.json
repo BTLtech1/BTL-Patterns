@@ -176,7 +176,7 @@
       "id": "led-finder",
       "name": "LED finder",
       "kind": "setup",
-      "how": "For setting up: one bright LED that the toy dial moves one LED a click (the second dial ten; click it for a red light instead of white), with a faint mark every 50 LEDs. The settings page shows its number, with buttons that fill it in as where the toy starts or ends, or where the strip turns a corner",
+      "how": "For setting up boundaries, so you don't have to measure the wall or count LEDs: one bright LED that the toy dial moves one LED a click (the second dial ten; click it for a red light instead of white), with a faint mark every 50 LEDs. The settings page shows its number, with buttons that fill it in as where the toy starts or ends, or where the strip turns a corner",
       "looks": "One bright white light on a dark strip that steps along one light at a time, with a faint mark every 50."
     },
     {

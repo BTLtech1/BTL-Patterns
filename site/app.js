@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.21.0";
+  const APP_VERSION = "0.23.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -418,7 +418,9 @@
 
   /* The star on a card or a pattern's page: a favourite on this device, and a vote where the site
    * takes votes. Shows the vote count next to it when there is one. */
-  function starButton(item, onChange) {
+  // A toy's star uses the id "toy-<id>", so it can't clash with a pattern's.
+  const toyStar = (t, onChange) => starButton({ meta: { id: "toy-" + t.id, name: t.name } }, onChange, true);
+  function starButton(item, onChange, quiet) {
     const id = item.meta.id, b = h("button", { class: "fav", type: "button" });
     const paint = () => {
       const on = favs().has(id), c = votesCache && votesCache.get(id), canVote = !!voteUrls().vote;
@@ -432,7 +434,7 @@
       const wasVoted = voted().has(id);
       if (on === wasVoted || !voteUrls().vote) return;
       try { await sendVote(id, on); paint(); }
-      catch (e) { toast(e.message); log("warn", "Vote failed: " + e.message); }
+      catch (e) { if (!quiet) toast(e.message); log("warn", "Vote failed: " + e.message); }   // quiet: the favourite is kept even if this site's vote service doesn't know the id
     };
     paint(); b._paint = paint;
     return b;
@@ -499,6 +501,11 @@
     const MOODS = { soothing: ["calm", "relax", "night", "warm", "water", "slow"], party: ["fast", "music", "audio", "rainbow", "party", "rave", "beat"] };
     const inMood = (i, m) => (i.meta.tags || []).some(t => MOODS[m].includes(t));
     let filter = "all", q = "", sort = prefs.sort || "newest";
+    // Toys aren't in the site's header: they're here in the library, as a tab in the showcase, a chip in the
+    // list and this Show drop-down (which is the same choice as the Toys chip).
+    const showSel = h("select", { "aria-label": "Show patterns or toys", onchange: e => { filter = e.target.value === "toys" ? "toys" : "all"; pageSize = PAGE; paintChips(); render(); } },
+      h("option", { value: "patterns" }, "Patterns"), h("option", { value: "toys" }, "Toys"));
+    const showLab = h("label", { hidden: true }, h("span", {}, "Show"), showSel);
     // The pad's light toys play here too: a tab in the showcase and a chip in the list. They load after the
     // patterns, and if they can't load the page simply has no Toys tab or chip.
     let toyList = [];
@@ -513,6 +520,7 @@
     const chips = h("div", { class: "chips" });
     const newBox = h("div", {});
     function paintChips() {
+      showLab.hidden = !toyList.length; showSel.value = filter === "toys" ? "toys" : "patterns";
       const n = fresh().length, f = favs().size;
       const chip = (key, label) => h("button", { class: "chip" + (key === "new" ? " hot" : ""), type: "button", "aria-pressed": filter === key ? "true" : "false", onclick: () => { filter = key; pageSize = PAGE; paintChips(); render(); } }, label);
       const crowd = [...votes.values()].some(v => v.count > 0);
@@ -653,7 +661,7 @@
           h("a", { class: "btn main", href: "#/make" }, "Make or check a pattern"))),
       hero,
       newBox,
-      h("div", { class: "bar" }, h("label", {}, h("span", {}, "Shape"), shapeSel), h("label", {}, h("span", {}, "Cover"), diffSel), h("label", { class: "hazelab" }, h("span", {}, "Preview reflections/haze"), glowSel), h("label", {}, h("span", {}, "Sort"), sortSel), search, chips),
+      h("div", { class: "bar" }, showLab, h("label", {}, h("span", {}, "Shape"), shapeSel), h("label", {}, h("span", {}, "Cover"), diffSel), h("label", { class: "hazelab" }, h("span", {}, "Preview reflections/haze"), glowSel), h("label", {}, h("span", {}, "Sort"), sortSel), search, chips),
       theseBox,
       grid,
       h("p", { class: "muted mobile-dl", style: "margin-top:18px" }, h("button", { class: "link", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", items) }, "Download all " + items.length + " patterns"), " as one .zip file."));
@@ -675,10 +683,12 @@
         put(theseBox);
         cardObserver = new IntersectionObserver(entries => entries.forEach(en => { const c = en.target._card; if (en.isIntersecting) c.start(); else c.stop(); }), { rootMargin: "100px" });
         const hits = q.trim() && found() ? BTLSearch.search(found(), q).filter(r => r.entry.toy).map(r => r.entry.toy) : null;
-        const shownToys = hits || toyList;
-        grid.append(h("p", { class: "muted", style: "grid-column:1/-1;margin:0" }, "Games and moving lights from the ", h("a", { href: "#/toys" }, "BTL Macropad"), ". Here they play themselves; open one to play it with the dials, or send it to your lights."));
+        let shownToys = hits || toyList;
+        if (!hits && sort === "votes") shownToys = shownToys.slice().sort((a, b) => ((votes.get("toy-" + b.id) || {}).count || 0) - ((votes.get("toy-" + a.id) || {}).count || 0));
+        else if (!hits && sort === "name") shownToys = shownToys.slice().sort((a, b) => a.name.localeCompare(b.name));
+        grid.append(h("p", { class: "muted", style: "grid-column:1/-1;margin:0" }, "Games and moving lights from the BTL Macropad. Here they play themselves; open one to play it with the dials, or send it to your lights. ", h("a", { href: "#/toys" }, "About the toys"), "."));
         if (!shownToys.length) grid.append(h("p", { class: "muted" }, "Nothing matches."));
-        for (const t of shownToys) { const card = toyCard(t, true); grid.append(card); cardObserver.observe(card); }
+        for (const t of shownToys) { const card = toyCard(t, true, paintChips); grid.append(card); cardObserver.observe(card); }
         return;
       }
       const fv = favs();
@@ -693,7 +703,8 @@
         if (filter === "all") toyHits = res.filter(r => r.entry.toy).map(r => r.entry.toy);
         toysFirst = !!(res[0] && res[0].entry.toy);                              // the closest match of all is a toy
         shown = shown.filter(i => rank.has(i));
-      } else if (q.trim()) shown = shown.filter(i => q.split(/\s+/).filter(Boolean).every(word => (i.meta.name + " " + (i.meta.description || "") + " " + (i.meta.tags || []).join(" ") + " " + (i.meta.author || "")).toLowerCase().includes(word)));
+      } else if (filter === "favs" && !q.trim()) toyHits = toyList.filter(t => fv.has("toy-" + t.id));   // starred toys sit with starred patterns
+      else if (q.trim()) shown = shown.filter(i => q.split(/\s+/).filter(Boolean).every(word => (i.meta.name + " " + (i.meta.description || "") + " " + (i.meta.tags || []).join(" ") + " " + (i.meta.author || "")).toLowerCase().includes(word)));
       shown = shown.slice().sort(sort === "name" ? (a, b) => a.meta.name.localeCompare(b.meta.name)
         : sort === "votes" ? (a, b) => ((votes.get(b.meta.id) || {}).count || 0) - ((votes.get(a.meta.id) || {}).count || 0) || dateOf(b).localeCompare(dateOf(a))
         : (a, b) => dateOf(b).localeCompare(dateOf(a)));
@@ -709,7 +720,7 @@
         put(theseBox);
       } else if (filter === "all" && !q) { lastShown = shown; put(theseBox); }   // the main list: the pause above replaces the playlist row
       else paintThese(shown);
-      if (!shown.length && !toyHits.length) grid.append(h("p", { class: "muted" }, filter === "favs" && !q ? "No favourites yet: tap ☆ on a pattern." :
+      if (!shown.length && !toyHits.length) grid.append(h("p", { class: "muted" }, filter === "favs" && !q ? "No favourites yet: tap ☆ on a pattern or a toy." :
         q.trim() ? "Nothing here fits that yet. Try fewer or plainer words (\"blue\", \"slow\", \"sparkles\"), or make it yourself: " : "Nothing matches.", q.trim() ? h("a", { href: "#/make" }, "Make or check a pattern") : null));
       // a page at a time: thousands of patterns can't all be built as cards at once
       const all = shown.length;
@@ -760,7 +771,7 @@
       }
       if (gated) grid.append(gated.box);
       const firstCard = grid.querySelector(".card");
-      for (const t of toyHits.slice(0, 12)) { const card = toyCard(t, true); if (toysFirst && firstCard) firstCard.before(card); else grid.append(card); cardObserver.observe(card); }
+      for (const t of toyHits.slice(0, filter === "favs" ? 40 : 12)) { const card = toyCard(t, true, () => { paintChips(); if (filter === "favs") render(); }); if (toysFirst && firstCard) firstCard.before(card); else grid.append(card); cardObserver.observe(card); }
       if (!gate && all > shown.length) grid.append(h("div", { style: "grid-column:1/-1;text-align:center;padding:8px 0" },
         h("button", { class: "btn", type: "button", onclick: () => { pageSize += PAGE; render(); } }, "Show more (" + (all - shown.length) + " more)")));
     }
@@ -1111,6 +1122,14 @@
       this.last = now; this.t += dt;
       if (this.demo && this.t > this.next) {                     // previews play themselves: a flick now and then
         const k = this.toy.mode, s = Math.random() < 0.5 ? -1 : 1;
+        if (k === 7) {
+          // Bounce: throw the ball well up the strip, and often slam it back down while it's in the air,
+          // so it's nearly always bouncing (small random flicks left it sitting on the floor)
+          if (this.slam) { this.toy.turn(-(10 + Math.floor(Math.random() * 9))); this.slam = false; this.next = this.t + 2.2 + Math.random() * 1.2; }
+          else { this.toy.turn(12 + Math.floor(Math.random() * 10)); this.slam = Math.random() < 0.6; this.next = this.t + (this.slam ? 1.1 + Math.random() * 0.8 : 3 + Math.random() * 1.2); }
+          this.view.draw(this.toy.step(dt));
+          return;
+        }
         this.toy.turn(s * (2 + Math.floor(Math.random() * 9)));
         if ([17, 18].includes(k) && Math.random() < 0.6) this.toy.turn2(-s * (3 + Math.floor(Math.random() * 6)));
         this.next = this.t + 0.8 + Math.random() * 1.6;
@@ -1120,7 +1139,7 @@
     stop() { this.ready = false; players.delete(this); }
   }
   async function showToys() {
-    setNav("toys"); stopAll();
+    setNav("library"); stopAll();   // toys live under the library now (no header link of their own)
     put(app, h("p", { class: "muted" }, "Loading the toys…"));
     let toys;
     try { toys = await BTLToys.list(); } catch (e) { put(app, h("div", { class: "banner bad" }, "Couldn't load the toys: " + e.message)); return; }
@@ -1141,15 +1160,17 @@
       app.append(h("div", { class: "moretoys" }, h("h2", {}, "More toys"),
         h("p", { class: "muted" }, "These play a lot like another toy, or are a bit plain, so they're left off the pad's dial. They still work: play them here, press Play on my lights, or put one on a key.")), moreGrid);
     }
+    loadVotes().catch(() => {});                   // so the stars can show their counts
     for (const t of toys) { const card = toyCard(t); (t.extra ? moreGrid : grid).append(card); cardObserver.observe(card); }
   }
   // A toy's card: plays by itself with pretend hands while it's on screen. On the Toys page and under the
   // library's Toys chip.
-  function toyCard(t, tagged) {
+  function toyCard(t, tagged, onStar) {
     const canvas = h("canvas", { "aria-label": "Preview of " + t.name, role: "img" });
     const card = h("div", { class: "card" }, h("a", { class: "cardlink", href: "#/t/" + t.id }, canvas,
       h("div", { class: "body" }, h("div", { class: "name" }, h("span", {}, t.name), tagged ? h("span", { class: "badge", title: "A light toy from the BTL Macropad" }, "Toy") : null), h("div", { class: "desc" }, t.how),
-        h("div", { class: "badges" }, h("span", { class: "badge" + (t.kind === "play" ? " ok" : "") }, TOY_KIND[t.kind] || t.kind), t.extra && t.why ? h("span", { class: "badge" }, t.why) : null))));
+        h("div", { class: "badges" }, h("span", { class: "badge" + (t.kind === "play" ? " ok" : "") }, TOY_KIND[t.kind] || t.kind), t.extra && t.why ? h("span", { class: "badge" }, t.why) : null))),
+      h("div", { class: "cardbar" }, toyStar(t, onStar)));
     let pl = null, busy = false, want = false;
     card._card = {
       async start() { want = true; if (pl || busy) return; busy = true;
@@ -1173,7 +1194,7 @@
     return h("div", { class: "knobbox" }, k, h("div", { class: "muted", style: "font-size:13px" }, label));
   }
   async function showToy(id) {
-    setNav("toys"); stopAll();
+    setNav("library"); stopAll();   // toys live under the library now (no header link of their own)
     let toys;
     try { toys = await BTLToys.list(); } catch (e) { put(app, h("div", { class: "banner bad" }, "Couldn't load the toys: " + e.message)); return; }
     const t = toys.find(x => x.id === id);
@@ -1190,7 +1211,7 @@
       h("div", { class: "detail" },
         h("div", { class: "stage" }, canvas,
           h("div", { class: "toybar" }, knob("Toy dial", n => pl && pl.toy.turn(n)), knob("Second dial", n => pl && pl.toy.turn2(n)),
-            h("div", { class: "actions" }, altBtn, h("button", { class: "btn", type: "button", onclick: start }, "Start again"), ledsSel,
+            h("div", { class: "actions" }, altBtn, h("button", { class: "btn", type: "button", onclick: start }, "Start again"), ledsSel, toyStar(t),
               t.kind === "music" ? h("label", { class: "muted", style: "display:flex;gap:6px;align-items:center;font-size:14px" }, "Sound",
                 h("select", { "data-sound": "1", "aria-label": "Sound", onchange: async e => { e.target.value = await setAudioMode(e.target.value); } },
                   [["demo", "Pretend beat"], ["mic", "Microphone"], PC_AUDIO ? ["pc", "Computer audio"] : null].filter(Boolean).map(([v, l]) => h("option", { value: v, selected: audioSrc.mode === v }, l)))) : null))),
