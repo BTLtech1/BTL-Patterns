@@ -49,3 +49,12 @@ If the host adds its own CSP **header**, the browser applies both, so the header
 - `GET <votes.list>` → `{"ok": true, "votes": {"<library id>": <count>, ...}}`. The page reads it once per visit.
 - `POST <votes.vote>` with `{"id": "<library id>", "device": "<random id>", "on": true|false}` → `{"ok": true, "id", "votes": <count>, "on"}`, or `{"ok": false, "error": "..."}` (429 when too many). The device id is 16-100 characters of `A-Z a-z 0-9 _ -`, made once per browser and kept in its storage.
 - On the page, the ☆ on each pattern is both: a favourite on that device and, where the host takes votes, a vote. Un-starring takes the vote back. The count shows next to the star, and "Most votes" / "Crowd favourites" sort by it.
+
+## For AI agents and search engines
+
+`llms.txt` (in the site folder) tells AI agents what the library is and points them at
+`library/catalog.txt` and `library/catalog.json`, which list every pattern and toy with what it looks like.
+Agents look for `llms.txt` at a site's root, so a host that serves the library from a folder (such as
+`/patterns/`) should add a line to its own root `llms.txt` pointing at `/patterns/llms.txt`.
+The links inside those files use `https://btlstudios.org/patterns/`; a different host rebuilds them with
+`node tools/build-index.mjs --site=https://example.org/patterns/`.

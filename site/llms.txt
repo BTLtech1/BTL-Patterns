@@ -1,0 +1,28 @@
+# BTL Patterns
+
+> A free library of light patterns and toys for addressable LED strips (WLED lights and the BTL Macropad). Every pattern plays live in the browser and is checked for strobing before it is listed.
+
+The website builds its pages with scripts, so fetching a page gives you very little. Read these files instead:
+
+## Catalogue
+
+- [Every pattern and toy, as plain text](https://btlstudios.org/patterns/library/catalog.txt): name, link, what it looks like, measured features, tags and settings. Start here to find a pattern from a description.
+- [The same as JSON](https://btlstudios.org/patterns/library/catalog.json): `patterns` and `toys`. `looks` is the author's description of what you see; `seen` and `colours` are measured by the checker, from a fixed list of words (in `words`).
+
+## Links
+
+- A pattern's page: `https://btlstudios.org/patterns/#/p/{id}`
+- A toy's page: `https://btlstudios.org/patterns/#/t/{id}`
+- A pattern's code: `https://btlstudios.org/patterns/library/{id}.btlfx`
+
+## Nothing fits? Write one
+
+- [The pattern format](https://github.com/BTLtech1/BTL-Patterns/blob/main/docs/FORMAT.md): a pattern is one small text file. Patterns are sandboxed and checked for flashing.
+- [Make or check a pattern](https://btlstudios.org/patterns/#/make): paste a pattern there to preview it, check it and get a share link.
+- [How to add one to the library](https://github.com/BTLtech1/BTL-Patterns/blob/main/CONTRIBUTING.md)
+
+## Notes
+
+- 13 patterns and 23 toys at the time this file was built.
+- Patterns marked `flashing` contain fast flashing and are never played automatically.
+- The code is open source: https://github.com/BTLtech1/BTL-Patterns

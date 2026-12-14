@@ -1,5 +1,6 @@
 /* btlfx {"btlfx": 1, "id": "breathe", "name": "Slow Breath", "version": "1.0.0", "author": "BTL",
   "description": "One colour slowly brightens and dims, like calm breathing. Set the pace to breathe along (4 to 6 breaths a minute is relaxing).",
+  "looks": "The whole strip is one colour that slowly gets brighter and dimmer, over and over, like breathing.",
   "tags": ["calm", "relax"], "leds": 150,
   "params": [
     {"id": "bpm", "label": "Breaths a minute", "min": 3, "max": 15, "default": 5, "step": 0.5},

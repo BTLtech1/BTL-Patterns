@@ -77,6 +77,8 @@ if (!isMainThread) {
       // library patterns: a short description and tags from the fixed list (each tag is a filter on the page)
       const libErr = wholeLibrary ? r.errors : r.warnings;
       if (!r.meta.description || r.meta.description.trim().length < 15) libErr.push("Needs a short description (a sentence or two: colours, mood, speed, best shape)");
+      // and what you see, in everyday words: it's what people (and AI agents) search by
+      if (!r.meta.looks || r.meta.looks.trim().length < 25) libErr.push("Needs a \"looks\" line: what you see, in a sentence or two of everyday words (what moves, which way, the colours)");
       const tags = r.meta.tags || [];
       if (tags.length > BT.MAX_TAGS) libErr.push("At most " + BT.MAX_TAGS + " tags");
       for (const t of tags) if (!BT.TAGS.includes(t)) libErr.push("Tag \"" + t + "\" isn't on the list: " + BT.TAGS.join(", "));

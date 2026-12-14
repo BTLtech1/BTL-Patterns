@@ -1,5 +1,6 @@
 /* btlfx {"btlfx": 1, "id": "rainbow-comet", "name": "Rainbow Comet", "version": "1.0.0", "author": "BTL",
   "description": "A bright comet races up and down the strip, changing colour, and leaves a fading tail.",
+  "looks": "A small bright beam of light races along a dark strip, changing colour as it goes and leaving a fading tail behind it, then bounces back.",
   "tags": ["fast", "rainbow"], "leds": 150,
   "params": [
     {"id": "speed", "label": "Speed (LEDs a second)", "min": 5, "max": 200, "default": 60, "step": 1},

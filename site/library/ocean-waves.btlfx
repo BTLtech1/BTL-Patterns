@@ -1,5 +1,6 @@
 /* btlfx {"btlfx": 1, "id": "ocean-waves", "name": "Ocean Waves", "version": "1.0.0", "author": "BTL",
   "description": "Rolling blue and teal swells with white foam on the crests.",
+  "looks": "The whole strip is blue and teal, with brighter swells rolling slowly along it and white tips on the crests.",
   "tags": ["calm", "blue", "water"], "leds": 150,
   "params": [
     {"id": "speed", "label": "Wave speed", "min": 0.02, "max": 0.6, "default": 0.12, "step": 0.01},

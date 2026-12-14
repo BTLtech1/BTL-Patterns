@@ -1,5 +1,6 @@
 /* btlfx {"btlfx": 1, "id": "candle", "name": "Candle", "version": "1.1.0", "author": "BTL",
   "description": "Every LED is its own little candle flame: warm and steady with no wind, and the more wind you give it the more the flames flicker and lean as draughts pass along the strip.",
+  "looks": "Every light is a small orange flame. They hold steady, or flicker and dip as waves of wind pass along the strip.",
   "tags": ["warm", "calm", "amber"], "leds": 60,
   "params": [
     {"id": "warmth", "label": "Flame colour (red to yellow)", "min": 0, "max": 1, "default": 0.5, "step": 0.01},

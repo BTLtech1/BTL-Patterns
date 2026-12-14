@@ -53,12 +53,12 @@ jobs:
         id: build
         run: |
           node tools/build-index.mjs | tee build.log
-          echo "changed=$(git status --porcelain site/library/index.json | wc -l)" >> "$GITHUB_OUTPUT"
+          echo "changed=$(git status --porcelain site/library/index.json site/library/catalog.json site/library/catalog.txt site/llms.txt | wc -l)" >> "$GITHUB_OUTPUT"
       - name: Commit it
         if: steps.build.outputs.changed != '0'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add site/library/index.json
+          git add site/library/index.json site/library/catalog.json site/library/catalog.txt site/llms.txt
           git commit -m "Library list: $(cut -c1-200 build.log)"
           git push

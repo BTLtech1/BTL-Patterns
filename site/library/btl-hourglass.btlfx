@@ -1,5 +1,6 @@
 /* btlfx {"btlfx": 1, "id": "btl-hourglass", "name": "BTL Hourglass", "version": "2.3.0", "author": "BTL",
   "description": "A real hourglass: the sand starts piled at the far end and drips grain by grain to the other end, then it flips and runs back (on a ring it keeps going round). Every drip lands its own way (a plain drop, a slam that kicks the pile up, a soft landing or a hop). Each grain has its own palette colour and changes colour when it falls.",
+  "looks": "A pile of many-coloured grains sits at one end; single grains drop off one at a time, fall along the strip, change colour and land in a growing pile at the other end.",
   "tags": ["sand", "particles", "calm"], "leds": 150,
   "params": [
     {"id": "interval", "label": "Time between drips", "min": 0.1, "max": 3, "default": 0.5, "step": 0.1, "unit": "s"},

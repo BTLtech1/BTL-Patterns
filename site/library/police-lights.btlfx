@@ -1,5 +1,6 @@
 /* btlfx {"btlfx": 1, "id": "police-lights", "name": "Police Lights", "version": "1.0.0", "author": "BTL",
   "description": "Emergency lights in the colours of the country you pick: the two halves of the strip take turns flashing. The pace starts gentle; turned up it flashes fast, so mind anyone who is sensitive to flashing lights.",
+  "looks": "The strip is split in two halves, red and blue, that take turns flashing on and off.",
   "tags": ["party", "fast"], "leds": 150,
   "params": [
     {"id": "country", "label": "Country", "type": "choice", "default": 0,

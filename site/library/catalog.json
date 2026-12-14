@@ -1,0 +1,593 @@
+{
+ "catalog": 1,
+ "site": "https://btlstudios.org/patterns/",
+ "about": "Every pattern and toy in the BTL pattern library, without the code. Built by tools/build-index.mjs. looks = what you see, written by the author; seen and colours = what the checker measured while it played (the same fixed words for every pattern).",
+ "links": {
+  "pattern": "https://btlstudios.org/patterns/#/p/{id}",
+  "toy": "https://btlstudios.org/patterns/#/t/{id}",
+  "file": "https://btlstudios.org/patterns/library/{file}",
+  "make": "https://btlstudios.org/patterns/#/make"
+ },
+ "words": [
+  "fills the strip",
+  "a few lights",
+  "still",
+  "slow",
+  "fast",
+  "travels",
+  "back and forth",
+  "sparkles",
+  "leaves a trail",
+  "pulses",
+  "changes colour",
+  "rainbow"
+ ],
+ "patterns": [
+  {
+   "id": "btl-hourglass",
+   "name": "BTL Hourglass",
+   "version": "2.3.0",
+   "author": "BTL",
+   "description": "A real hourglass: the sand starts piled at the far end and drips grain by grain to the other end, then it flips and runs back (on a ring it keeps going round). Every drip lands its own way (a plain drop, a slam that kicks the pile up, a soft landing or a hop). Each grain has its own palette colour and changes colour when it falls.",
+   "looks": "A pile of many-coloured grains sits at one end; single grains drop off one at a time, fall along the strip, change colour and land in a growing pile at the other end.",
+   "tags": [
+    "sand",
+    "particles",
+    "calm"
+   ],
+   "seen": [
+    "sparkles",
+    "rainbow"
+   ],
+   "colours": [
+    "green",
+    "blue",
+    "orange",
+    "red",
+    "yellow"
+   ],
+   "amps": 3.2,
+   "settings": [
+    "Time between drips",
+    "How much sand",
+    "Gravity",
+    "Colours",
+    "Palette",
+    "Colour shift",
+    "Change colour when it falls",
+    "Random drip types"
+   ],
+   "added": "2026-12-11",
+   "updated": "2026-12-13",
+   "file": "btl-hourglass.btlfx"
+  },
+  {
+   "id": "btl-hourglass-amber",
+   "name": "BTL Hourglass Amber",
+   "version": "1.3.0",
+   "author": "BTL",
+   "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.",
+   "looks": "A pile of amber grains sits at one end; single grains drop off one at a time, fall along the strip and land in a growing pile at the other end.",
+   "tags": [
+    "sand",
+    "particles",
+    "calm",
+    "amber",
+    "warm"
+   ],
+   "seen": [
+    "sparkles"
+   ],
+   "colours": [
+    "orange"
+   ],
+   "amps": 3.3,
+   "settings": [
+    "Time between drips",
+    "How much sand",
+    "Gravity",
+    "Colours",
+    "Palette",
+    "Colour shift",
+    "Change colour when it falls",
+    "Random drip types"
+   ],
+   "added": "2026-12-11",
+   "updated": "2026-12-13",
+   "file": "btl-hourglass-amber.btlfx"
+  },
+  {
+   "id": "amber-ember",
+   "name": "Amber Ember",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "A deep amber glow that slowly breathes and flickers like coals. Made to look like a single warm colour, not a rainbow mix.",
+   "looks": "The whole strip glows deep orange like hot coals, slowly brightening and dimming with a faint flicker.",
+   "tags": [
+    "warm",
+    "calm",
+    "amber"
+   ],
+   "seen": [
+    "fills the strip",
+    "still"
+   ],
+   "colours": [
+    "orange"
+   ],
+   "amps": 5.5,
+   "settings": [
+    "Flicker speed",
+    "Warmth (red to gold)",
+    "Flicker depth",
+    "Ember size"
+   ],
+   "added": "2026-12-11",
+   "file": "amber-ember.btlfx"
+  },
+  {
+   "id": "candle",
+   "name": "Candle",
+   "version": "1.1.0",
+   "author": "BTL",
+   "description": "Every LED is its own little candle flame: warm and steady with no wind, and the more wind you give it the more the flames flicker and lean as draughts pass along the strip.",
+   "looks": "Every light is a small orange flame. They hold steady, or flicker and dip as waves of wind pass along the strip.",
+   "tags": [
+    "warm",
+    "calm",
+    "amber"
+   ],
+   "seen": [
+    "fills the strip",
+    "slow"
+   ],
+   "colours": [
+    "orange"
+   ],
+   "amps": 6.4,
+   "settings": [
+    "Flame colour (red to yellow)",
+    "Wind (how much it wavers)",
+    "Brightness"
+   ],
+   "added": "2026-12-11",
+   "updated": "2026-12-14",
+   "file": "candle.btlfx"
+  },
+  {
+   "id": "ocean-waves",
+   "name": "Ocean Waves",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "Rolling blue and teal swells with white foam on the crests.",
+   "looks": "The whole strip is blue and teal, with brighter swells rolling slowly along it and white tips on the crests.",
+   "tags": [
+    "calm",
+    "blue",
+    "water"
+   ],
+   "seen": [
+    "fills the strip",
+    "slow"
+   ],
+   "colours": [
+    "blue"
+   ],
+   "amps": 4.1,
+   "settings": [
+    "Wave speed",
+    "Wave size",
+    "Foam"
+   ],
+   "added": "2026-12-11",
+   "file": "ocean-waves.btlfx"
+  },
+  {
+   "id": "fireflies",
+   "name": "Fireflies",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "Soft yellow-green fireflies glow up and fade at random over a dark summer night.",
+   "looks": "A dark strip with a few small yellow-green dots that fade in, glow and fade out at random places, like fireflies.",
+   "tags": [
+    "calm",
+    "night",
+    "random"
+   ],
+   "seen": [
+    "a few lights",
+    "slow",
+    "sparkles"
+   ],
+   "colours": [
+    "yellow",
+    "green"
+   ],
+   "amps": 0.8,
+   "settings": [
+    "How many",
+    "Glow length",
+    "Night sky"
+   ],
+   "added": "2026-12-11",
+   "file": "fireflies.btlfx"
+  },
+  {
+   "id": "beat-pulse",
+   "name": "Beat Pulse",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "Music makes it move: every beat sends a pulse out from the middle, the bass sets how far it goes, and the colour steps along with the song.",
+   "looks": "On every beat a ring of light bursts out from the middle towards both ends and fades; the colour steps to a new one as the song goes on.",
+   "tags": [
+    "music",
+    "party"
+   ],
+   "seen": [
+    "fast",
+    "travels",
+    "changes colour"
+   ],
+   "colours": [
+    "green",
+    "blue",
+    "pink"
+   ],
+   "audio": true,
+   "amps": 1.1,
+   "settings": [
+    "Pulse speed",
+    "Colour step per beat",
+    "Background glow"
+   ],
+   "added": "2026-12-11",
+   "file": "beat-pulse.btlfx"
+  },
+  {
+   "id": "rainbow-comet",
+   "name": "Rainbow Comet",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "A bright comet races up and down the strip, changing colour, and leaves a fading tail.",
+   "looks": "A small bright beam of light races along a dark strip, changing colour as it goes and leaving a fading tail behind it, then bounces back.",
+   "tags": [
+    "fast",
+    "rainbow"
+   ],
+   "seen": [
+    "a few lights",
+    "fast",
+    "back and forth",
+    "leaves a trail",
+    "changes colour"
+   ],
+   "colours": [
+    "green",
+    "blue",
+    "pink"
+   ],
+   "amps": 0.7,
+   "settings": [
+    "Speed (LEDs a second)",
+    "Tail length",
+    "Colour change"
+   ],
+   "added": "2026-12-11",
+   "file": "rainbow-comet.btlfx"
+  },
+  {
+   "id": "aurora",
+   "name": "Aurora",
+   "version": "1.1.0",
+   "author": "BTL",
+   "description": "Slow curtains of green and violet drift and fold, like the northern lights. Looks best on a matrix or shelves.",
+   "looks": "Soft bands of green and violet light drift slowly along the strip and fade into each other, like northern lights.",
+   "tags": [
+    "calm",
+    "night",
+    "green"
+   ],
+   "seen": [
+    "fills the strip",
+    "slow"
+   ],
+   "colours": [
+    "green",
+    "purple"
+   ],
+   "amps": 3,
+   "settings": [
+    "Drift speed",
+    "Violet edges",
+    "Stars"
+   ],
+   "added": "2026-12-11",
+   "updated": "2026-12-12",
+   "file": "aurora.btlfx"
+  },
+  {
+   "id": "breathe",
+   "name": "Slow Breath",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "One colour slowly brightens and dims, like calm breathing. Set the pace to breathe along (4 to 6 breaths a minute is relaxing).",
+   "looks": "The whole strip is one colour that slowly gets brighter and dimmer, over and over, like breathing.",
+   "tags": [
+    "calm",
+    "relax"
+   ],
+   "seen": [
+    "fills the strip",
+    "slow",
+    "pulses"
+   ],
+   "colours": [
+    "blue"
+   ],
+   "amps": 6.5,
+   "settings": [
+    "Breaths a minute",
+    "Colour",
+    "Lowest brightness"
+   ],
+   "added": "2026-12-11",
+   "file": "breathe.btlfx"
+  },
+  {
+   "id": "btl-tetris",
+   "name": "BTL Tetris",
+   "version": "1.3.0",
+   "author": "BTL",
+   "description": "Blocks play Tetris by themselves on a matrix: pieces fall, turn and slide into place, full rows fade away, and the game starts over when the stack reaches the top. On a strip, bars in four colours drop and stack; once two more have landed on top of two matching bars, the match pops and everything above drops down.",
+   "looks": "Coloured blocks fall one after another and stack up; matching blocks or full rows vanish and the stack drops down.",
+   "tags": [
+    "game",
+    "retro",
+    "rainbow"
+   ],
+   "seen": [
+    "fast",
+    "travels",
+    "leaves a trail"
+   ],
+   "colours": [
+    "red",
+    "blue"
+   ],
+   "amps": 1.5,
+   "settings": [
+    "Falling speed (rows a second)",
+    "How well it plays",
+    "Colours",
+    "Colour (for One colour)",
+    "Brightness"
+   ],
+   "added": "2026-12-12",
+   "updated": "2026-12-12",
+   "file": "btl-tetris.btlfx"
+  },
+  {
+   "id": "dial-comet",
+   "name": "Dial Comet",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "A comet you steer: turn the dial to push it along the strip and it glides on, slowing down by itself. The second dial changes its colour, and pressing it drops a spark. A starting point for making your own played patterns.",
+   "looks": "One small bright dot with a short tail slides along a dark strip wherever you push it, and coasts to a stop.",
+   "tags": [
+    "game",
+    "calm"
+   ],
+   "seen": [
+    "a few lights",
+    "pulses",
+    "changes colour"
+   ],
+   "colours": [
+    "blue",
+    "cyan"
+   ],
+   "played": true,
+   "amps": 0.5,
+   "settings": [
+    "Push per click",
+    "Glide",
+    "Tail"
+   ],
+   "added": "2026-12-13",
+   "file": "dial-comet.btlfx"
+  },
+  {
+   "id": "police-lights",
+   "name": "Police Lights",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "Emergency lights in the colours of the country you pick: the two halves of the strip take turns flashing. The pace starts gentle; turned up it flashes fast, so mind anyone who is sensitive to flashing lights.",
+   "looks": "The strip is split in two halves, red and blue, that take turns flashing on and off.",
+   "tags": [
+    "party",
+    "fast"
+   ],
+   "seen": [
+    "fast",
+    "pulses"
+   ],
+   "colours": [
+    "red",
+    "blue"
+   ],
+   "amps": 1.7,
+   "settings": [
+    "Country",
+    "Rounds a minute",
+    "Double flash",
+    "Soft edges"
+   ],
+   "added": "2026-12-13",
+   "file": "police-lights.btlfx"
+  }
+ ],
+ "toys": [
+  {
+   "id": "ball",
+   "name": "Ball",
+   "kind": "play",
+   "how": "Flick the dial: it flies, slows and bounces off the ends",
+   "looks": "One coloured dot flies along a dark strip, slows down and bounces off the ends."
+  },
+  {
+   "id": "follow",
+   "name": "Follow",
+   "kind": "play",
+   "how": "The light tracks the dial exactly",
+   "looks": "One dot of light moves along the strip exactly as the dial turns."
+  },
+  {
+   "id": "paint",
+   "name": "Paint",
+   "kind": "play",
+   "how": "Leaves a rainbow trail that stays",
+   "looks": "A moving dot paints a rainbow line behind it that stays lit."
+  },
+  {
+   "id": "fireworks",
+   "name": "Fireworks",
+   "kind": "play",
+   "how": "Flick to launch (harder = higher), turn to steer, it bursts into sparks",
+   "looks": "A spark shoots along the strip and bursts into a spray of coloured sparks that fall and fade."
+  },
+  {
+   "id": "swing",
+   "name": "Swing",
+   "kind": "play",
+   "how": "Hangs in the middle; turn in rhythm to pump it higher",
+   "looks": "A light hangs in the middle and swings back and forth, higher each time you pump it.",
+   "extra": true
+  },
+  {
+   "id": "spring",
+   "name": "Spring",
+   "kind": "play",
+   "how": "Turn to stretch the band; stop and it snaps back and wobbles",
+   "looks": "A band of light stretches out from the middle, then snaps back and wobbles to a stop."
+  },
+  {
+   "id": "bounce",
+   "name": "Bounce",
+   "kind": "play",
+   "how": "LED 0 is the floor: turn one way to throw the ball up, the other way to slam it down so it bounces higher",
+   "looks": "A ball of light is thrown up from one end, falls back and bounces, lower each time."
+  },
+  {
+   "id": "campfire",
+   "name": "Campfire",
+   "kind": "play",
+   "how": "Turn to stoke the fire; it dies down if you stop",
+   "looks": "Flickering orange and red flames at one end that grow taller when stoked and die down when left."
+  },
+  {
+   "id": "rain",
+   "name": "Rain and wind",
+   "kind": "play",
+   "how": "Drops twinkle; the dial blows the wind",
+   "looks": "Small blue-white drops twinkle on and off across the strip and drift sideways with the wind."
+  },
+  {
+   "id": "swarm",
+   "name": "Swarm",
+   "kind": "play",
+   "how": "Fireflies chase the dial position",
+   "looks": "A handful of small glowing dots chase a point along the strip and cluster around it, like fireflies."
+  },
+  {
+   "id": "rain-vs-fire",
+   "name": "Rain vs Fire",
+   "kind": "play",
+   "how": "Blue from one end, red from the other; the dial moves where they clash, with bigger explosions near the ends",
+   "looks": "Blue fills the strip from one end and red from the other; where they meet there are bursts of light."
+  },
+  {
+   "id": "draw-erase",
+   "name": "Draw & erase",
+   "kind": "play",
+   "how": "Turn to draw a rainbow trail; go back over it and it erases from the tip",
+   "looks": "A dot draws a rainbow line as it moves, and rubs it out again when it goes back over it."
+  },
+  {
+   "id": "laser",
+   "name": "Laser pointer",
+   "kind": "play",
+   "how": "One red LED, no trail: flick to make it dart, creep it with the second dial (cats chase it)",
+   "looks": "One single red dot, with no tail, that darts along a dark strip."
+  },
+  {
+   "id": "pacman",
+   "name": "Pac-Man",
+   "kind": "auto",
+   "how": "Plays by itself, modelled on the WLED effect: Pac-Man runs up the strip eating dots with four ghosts in a tight row behind him; a power dot turns them blue and he chases them back to the start. The toy dial speeds him up one way (up to a third faster, enough to catch one or two; everything pauses for a second and the eaten ghost runs home as a pair of eyes) and gently slows him down the other way (keep at it and the ghosts catch him and the game restarts). The second dial hurries the ghosts",
+   "looks": "A yellow dot runs along the strip eating a row of small dots, with four coloured ghosts following in a line behind it."
+  },
+  {
+   "id": "beams",
+   "name": "Beams",
+   "kind": "auto",
+   "how": "Plays by itself: beams in random colours, lengths and speeds cross the strip from both ends. Where two overlap they blend into a new colour (never white), and some of them slow down while passing through each other. The toy dial sets their speed, the second dial how many",
+   "looks": "Long beams of light in different colours cross the strip from both ends and blend into new colours where they overlap."
+  },
+  {
+   "id": "fusion",
+   "name": "Fusion",
+   "kind": "auto",
+   "how": "Plays by itself until you join in: big balls bounce and blend colour with every bump (sparks show the colour they are heading for); two close enough in colour merge, and a ball that grows to five turns unstable: it only bounces from then on, and shatters at once or after one or two more hits. Turn the toy dial to take over a ball (white core) and ram the others to absorb them. The second dial sets how fast the rest drift",
+   "looks": "Big balls of colour bounce off each other, blend colours with every bump, merge, and sometimes shatter into sparks."
+  },
+  {
+   "id": "pinball",
+   "name": "Pinball",
+   "kind": "play",
+   "how": "Each dial is a paddle (white, red edges) at one end. Knock the balls about. Force a paddle back into its corner to wind up the plunger, then turn it back out to fire: the ball it launches goes hot and flies through the others, mixing colours; if it reaches the far paddle still hot, a new ball pops out. Pack all the balls into one block and it explodes into white light and specks of colour that dissolve",
+   "looks": "Balls of light are knocked back and forth between a white paddle at each end, mixing colours and sometimes exploding into white."
+  },
+  {
+   "id": "pong",
+   "name": "Pong",
+   "kind": "play",
+   "how": "A bouncy ball between a paddle at each end. Flick your dial out to swing as the ball arrives: the harder the swing the faster it flies back, and it slows as it rolls. Ball too fast? Turn your dial back into your own wall twice to fire an ice shard: if it meets the ball, the ball slows right down and stays pale blue and slow for a few seconds (then it recharges). Miss and the other side scores; first to 5. The computer plays the far end until someone turns the second dial",
+   "looks": "One ball bounces between a paddle at each end of the strip, like the video game."
+  },
+  {
+   "id": "music",
+   "name": "Music",
+   "kind": "music",
+   "how": "Follows what a computer is playing, using the BTL Music app on the same Wi-Fi. Bass hits, claps, hi-hats, soft notes and chord changes each get their own light, over a glow in the chord's colour. Calm by design: no white flashes, everything fades in and out, each kind of event at most about three times a second. The toy dial sets how big the hits are, the second dial the glow",
+   "looks": "A soft glow of one colour with separate flashes of light for bass hits, claps and hi-hats, moving with the music."
+  },
+  {
+   "id": "music-bars",
+   "name": "Music bars",
+   "kind": "music",
+   "how": "The BTL Music app again, as level bars: the strip is split into sections with dark gaps, one bar per pitch range from bass to treble, each with a peak marker that sinks slowly. The toy dial sets how tall the bars reach, the second dial how many bars (2 to 8)",
+   "looks": "The strip is split into sections, each a level bar that jumps with one part of the music, with a marker that sinks slowly."
+  },
+  {
+   "id": "matrix",
+   "name": "Matrix",
+   "kind": "auto",
+   "how": "Plays by itself: green code rain. Pale-green heads fall along the strip leaving green trails that fade and flicker. The toy dial sets the speed, the second dial how many drops; click the second dial and it sets the trail length instead",
+   "looks": "Pale green dots fall along the strip leaving fading green trails that flicker, like the falling code in The Matrix."
+  },
+  {
+   "id": "led-finder",
+   "name": "LED finder",
+   "kind": "setup",
+   "how": "For setting up: one bright LED that the toy dial moves one LED a click (the second dial ten; click it for a red light instead of white), with a faint mark every 50 LEDs. The settings page shows its number, with buttons that fill it in as where the toy starts or ends, or where the strip turns a corner",
+   "looks": "One bright white light on a dark strip that steps along one light at a time, with a faint mark every 50."
+  },
+  {
+   "id": "colour-drop",
+   "name": "Colour drop",
+   "kind": "play",
+   "how": "Bars of random lengths fall onto a stack. Turn to change the falling bar's colour: land it on the same colour and both pop. The second dial drops it faster",
+   "looks": "Coloured bars fall one at a time onto a stack; a bar that lands on the same colour makes both vanish."
+  }
+ ]
+}

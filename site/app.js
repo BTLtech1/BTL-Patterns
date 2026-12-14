@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.19.0";
+  const APP_VERSION = "0.20.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -262,15 +262,27 @@
   async function loadLibrary() {
     if (library) return library;
     const t0 = performance.now();
-    const idx = await fetch("library/index.json", { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("index.json " + r.status); return r.json(); });
-    const items = await Promise.all(idx.patterns.map(async e => {
-      try {
-        const text = await fetch("library/" + encodeURIComponent(e.file), { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
-        const p = BT.parse(text);
-        if (p.errors.length) { log("warn", "Library file has errors: " + e.file, p.errors); return null; }
-        return { file: e.file, reviewed: !!e.reviewed, added: e.added, updated: e.updated, flashing: !!e.flashing, text, meta: p.meta };
-      } catch (err) { log("error", "Couldn't load " + e.file + ": " + err.message); return null; }
-    }));
+    // The catalogue has everything about every pattern except its code, in one file, so the list and the
+    // search work without fetching thousands of pattern files. A pattern's code is fetched when it first
+    // plays (textOf). A host with an older copy has no catalogue: then every file is fetched, as before.
+    let items = null;
+    try {
+      const cat = await fetch("library/catalog.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null);
+      if (cat && Array.isArray(cat.patterns)) items = cat.patterns.map(c => ({ file: c.file, reviewed: true, added: c.added, updated: c.updated, flashing: !!c.flashing, played: !!c.played,
+        seen: c.seen || [], colours: c.colours || [], text: null,
+        meta: { id: c.id, name: c.name, version: c.version, author: c.author, description: c.description, looks: c.looks, tags: c.tags || [], audio: !!c.audio } }));
+    } catch (e) { log("warn", "No catalogue, loading every pattern file: " + e.message); }
+    if (!items) {
+      const idx = await fetch("library/index.json", { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("index.json " + r.status); return r.json(); });
+      items = await Promise.all(idx.patterns.map(async e => {
+        try {
+          const text = await fetch("library/" + encodeURIComponent(e.file), { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+          const p = BT.parse(text);
+          if (p.errors.length) { log("warn", "Library file has errors: " + e.file, p.errors); return null; }
+          return { file: e.file, reviewed: !!e.reviewed, added: e.added, updated: e.updated, flashing: !!e.flashing, played: BT.dialUse(text).any, seen: [], colours: [], text, meta: p.meta };
+        } catch (err) { log("error", "Couldn't load " + e.file + ": " + err.message); return null; }
+      }));
+    }
     library = items.filter(Boolean);
     // BTL's picks: a hand-picked list in its own file (library/picks.json), shown in that order
     try {
@@ -279,6 +291,15 @@
     } catch (e) { log("warn", "Couldn't read picks.json: " + e.message); }
     log("info", "Library loaded", { patterns: library.length, ms: Math.round(performance.now() - t0) });
     return library;
+  }
+
+  // A library pattern's code, fetched the first time it's needed (and its full header with it).
+  async function textOf(item) {
+    if (item.text) return item.text;
+    if (!item.loading) item.loading = fetch("library/" + encodeURIComponent(item.file), { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(item.file + " " + r.status); return r.text(); })
+      .then(text => { const p = BT.parse(text); if (p.errors.length) throw new Error(item.file + ": " + p.errors[0]); item.text = text; item.meta = p.meta; return text; })
+      .finally(() => { item.loading = null; });
+    return item.loading;
   }
 
   // quick checks for card badges, one at a time in the background
@@ -296,7 +317,7 @@
       const { item, onDone } = checkQueue.shift();
       if (checks.has(item.meta.id)) { onDone(checks.get(item.meta.id)); continue; }
       try {
-        const r = await Host.checkText(item.text, { N: 150, seconds: 10 });
+        const r = await Host.checkText(await textOf(item), { N: 150, seconds: 10 });
         checks.set(item.meta.id, r);
         onDone(r);
       } catch (e) { log("warn", "Quick check failed for " + item.meta.id + ": " + e.message); }
@@ -441,9 +462,12 @@
     end.setUint32(12, csize, true); end.setUint32(16, offset, true);
     return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
   }
-  function downloadZip(name, items) {
+  async function downloadZip(name, items) {
     const today = localDay();
-    const files = items.map(i => ({ name: i.file, text: i.text }));
+    if (items.some(i => !i.text)) toast("Getting " + items.length + (items.length === 1 ? " pattern…" : " patterns…"));
+    let files;
+    try { files = []; for (let k = 0; k < items.length; k += 8) files.push(...await Promise.all(items.slice(k, k + 8).map(async i => ({ name: i.file, text: await textOf(i) })))); }   // eight at a time
+    catch (e) { toast("Couldn't get every pattern: " + e.message); return; }
     files.push({ name: "README.txt", text: "BTL Patterns, downloaded " + today + " (" + items.length + " patterns).\n\nOpen any .btlfx file on " + location.href.split("#")[0] + "#/make\nto preview it, or keep them as a backup.\n" });
     const a = h("a", { href: URL.createObjectURL(makeZip(files)), download: name });
     document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -487,7 +511,7 @@
     const newBox = h("div", {});
     function paintChips() {
       const n = fresh().length, f = favs().size;
-      const chip = (key, label) => h("button", { class: "chip" + (key === "new" ? " hot" : ""), type: "button", "aria-pressed": filter === key ? "true" : "false", onclick: () => { filter = key; paintChips(); render(); } }, label);
+      const chip = (key, label) => h("button", { class: "chip" + (key === "new" ? " hot" : ""), type: "button", "aria-pressed": filter === key ? "true" : "false", onclick: () => { filter = key; pageSize = PAGE; paintChips(); render(); } }, label);
       const crowd = [...votes.values()].some(v => v.count > 0);
       put(chips, chip("all", "All " + items.length), n ? chip("new", "What's new " + n) : null, f ? chip("favs", "★ Favourites " + f) : null,
         items.some(i => i.pick) ? chip("picks", "BTL's picks") : null, crowd ? chip("crowd", "▲ Crowd favourites") : null, toyList.length ? chip("toys", "Toys " + toyList.length) : null, chip("mood:soothing", "Soothing"), chip("mood:party", "Party / rave"), tags.map(t => chip("tag:" + t, t)));
@@ -496,7 +520,22 @@
         h("span", { style: "flex:1;min-width:14em" }, h("b", {}, fr.length + (fr.length === 1 ? " pattern is" : " patterns are") + " new or updated since your last visit. "), "They're marked below, and count as seen once you've scrolled past them."),
         h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-new-" + localDay() + ".zip", fr) }, "Download the new ones")) : null);
     }
-    const search = h("input", { type: "search", placeholder: "Search", "aria-label": "Search patterns", oninput: e => { q = e.target.value.toLowerCase(); render(); } });
+    // Search: describe what you want to see in everyday words. search.js drops filler words, treats words
+    // that mean the same as one idea, and puts the closest matches first. Typed text never leaves the page.
+    let typing = null;
+    const search = h("input", { type: "search", placeholder: "Describe what you want to see", "aria-label": "Search patterns and toys: describe what you want to see",
+      oninput: e => { q = e.target.value.toLowerCase(); pageSize = PAGE; clearTimeout(typing); typing = setTimeout(render, 120); } });
+    const PAGE = 24;                               // cards built at a time; "Show more" adds another lot
+    let pageSize = PAGE, findIndex = null, findToys = -1;
+    const found = () => {                          // the search index: patterns, and the toys once they've loaded
+      if (!window.BTLSearch) return null;
+      if (!findIndex || findToys !== toyList.length) {
+        findToys = toyList.length;
+        findIndex = BTLSearch.build([...items.map(i => ({ item: i, name: i.meta.name, looks: i.meta.looks, description: i.meta.description, tags: (i.meta.tags || []).concat(i.meta.audio ? ["music"] : [], i.played ? ["game", "play"] : []), seen: i.seen, colours: i.colours, author: i.meta.author })),
+          ...toyList.map(t => ({ toy: t, name: t.name, looks: t.looks, description: t.how, tags: ["toy", "game", TOY_KIND[t.kind] || ""] }))]);
+      }
+      return findIndex;
+    };
     // The patterns showing right now (a mood, favourites, crowd favourites, a tag, a search) as a set:
     // download them, or play them on real lights as a playlist. They look far better in person.
     const theseBox = h("div", { class: "these" });
@@ -570,8 +609,11 @@
         count.textContent = (k % list.length + 1) + " of " + list.length;
         if (prevBtn) prevBtn.disabled = nextBtn.disabled = list.length < 2;
         if (!visible) return;
-        pl = new Player(canvas, item.meta.id, 60); pl.hero = true;
-        pl.load(item.text, { shape: "strip", N: 120, params: {}, seed: 7, warmup: 20 }).catch(e => log("warn", "Showcase couldn't play " + item.meta.id + ": " + e.message));
+        textOf(item).then(text => {
+          if (turn !== turnNo || !visible || !box.isConnected) return;
+          pl = new Player(canvas, item.meta.id, 60); pl.hero = true;
+          return pl.load(text, { shape: "strip", N: 120, params: {}, seed: 7, warmup: 20 });
+        }).catch(e => log("warn", "Showcase couldn't play " + item.meta.id + ": " + e.message));
         if (list.length > 1) timer = setTimeout(() => { if (!box.isConnected) { if (pl) { pl.stop(); pl = null; } return; } k++; show(); }, 10000);
       };
       const paint = () => {
@@ -629,8 +671,8 @@
       if (filter === "toys") {                       // the pad's toys, with the same search box
         put(theseBox);
         cardObserver = new IntersectionObserver(entries => entries.forEach(en => { const c = en.target._card; if (en.isIntersecting) c.start(); else c.stop(); }), { rootMargin: "100px" });
-        const words = q.split(/\s+/).filter(Boolean);
-        const shownToys = toyList.filter(t => words.every(w => (t.name + " " + t.how + " " + (TOY_KIND[t.kind] || "")).toLowerCase().includes(w)));
+        const hits = q.trim() && found() ? BTLSearch.search(found(), q).filter(r => r.entry.toy).map(r => r.entry.toy) : null;
+        const shownToys = hits || toyList;
         grid.append(h("p", { class: "muted", style: "grid-column:1/-1;margin:0" }, "Games and moving lights from the ", h("a", { href: "#/toys" }, "BTL Macropad"), ". Here they play themselves; open one to play it with the dials, or send it to your lights."));
         if (!shownToys.length) grid.append(h("p", { class: "muted" }, "Nothing matches."));
         for (const t of shownToys) { const card = toyCard(t, true); grid.append(card); cardObserver.observe(card); }
@@ -639,12 +681,21 @@
       const fv = favs();
       const dateOf = i => i.updated || i.added || "";
       let shown = items.filter(i => (filter === "all" || (filter === "new" && statusOf(seen, i)) || (filter === "favs" && fv.has(i.meta.id)) || (filter.startsWith("tag:") && (i.meta.tags || []).includes(filter.slice(4))) ||
-          (filter.startsWith("mood:") && inMood(i, filter.slice(5))) || (filter === "crowd" && ((votes.get(i.meta.id) || {}).count || 0) > 0) || (filter === "picks" && i.pick)) &&
-        (!q || q.split(/\s+/).filter(Boolean).every(word => (i.meta.name + " " + (i.meta.description || "") + " " + (i.meta.tags || []).join(" ") + " " + (i.meta.author || "")).toLowerCase().includes(word))));
+          (filter.startsWith("mood:") && inMood(i, filter.slice(5))) || (filter === "crowd" && ((votes.get(i.meta.id) || {}).count || 0) > 0) || (filter === "picks" && i.pick)));
+      // words typed: keep what fits, closest first (and the toys that fit, after the patterns)
+      let rank = null, toyHits = [], toysFirst = false;
+      if (q.trim() && found()) {
+        const res = BTLSearch.search(found(), q);
+        rank = new Map(); res.forEach((r, k) => { if (r.entry.item) rank.set(r.entry.item, k); });
+        if (filter === "all") toyHits = res.filter(r => r.entry.toy).map(r => r.entry.toy);
+        toysFirst = !!(res[0] && res[0].entry.toy);                              // the closest match of all is a toy
+        shown = shown.filter(i => rank.has(i));
+      } else if (q.trim()) shown = shown.filter(i => q.split(/\s+/).filter(Boolean).every(word => (i.meta.name + " " + (i.meta.description || "") + " " + (i.meta.tags || []).join(" ") + " " + (i.meta.author || "")).toLowerCase().includes(word)));
       shown = shown.slice().sort(sort === "name" ? (a, b) => a.meta.name.localeCompare(b.meta.name)
         : sort === "votes" ? (a, b) => ((votes.get(b.meta.id) || {}).count || 0) - ((votes.get(a.meta.id) || {}).count || 0) || dateOf(b).localeCompare(dateOf(a))
         : (a, b) => dateOf(b).localeCompare(dateOf(a)));
       if (filter === "picks") shown = shown.sort((a, b) => a.pick - b.pick);
+      if (rank) shown = shown.sort((a, b) => rank.get(a) - rank.get(b));          // a search puts the closest first, whatever Sort says
       if (filter === "crowd") shown = shown.sort((a, b) => ((votes.get(b.meta.id) || {}).count || 0) - ((votes.get(a.meta.id) || {}).count || 0)).slice(0, 20);
       const gate = filter === "all" && !q && shown.length > GATE_SHOW && gateDue();
       let gated = null;
@@ -655,7 +706,11 @@
         put(theseBox);
       } else if (filter === "all" && !q) { lastShown = shown; put(theseBox); }   // the main list: the pause above replaces the playlist row
       else paintThese(shown);
-      if (!shown.length) grid.append(h("p", { class: "muted" }, filter === "favs" ? "No favourites yet: tap ☆ on a pattern." : "Nothing matches."));
+      if (!shown.length && !toyHits.length) grid.append(h("p", { class: "muted" }, filter === "favs" && !q ? "No favourites yet: tap ☆ on a pattern." :
+        q.trim() ? "Nothing here fits that yet. Try fewer or plainer words (\"blue\", \"slow\", \"sparkles\"), or make it yourself: " : "Nothing matches.", q.trim() ? h("a", { href: "#/make" }, "Make or check a pattern") : null));
+      // a page at a time: thousands of patterns can't all be built as cards at once
+      const all = shown.length;
+      if (!gate) shown = shown.slice(0, pageSize); else shown = shown.slice(0, GATE_SHOW + 12);
       cardObserver = new IntersectionObserver(entries => entries.forEach(en => {
         const c = en.target._card;
         if (en.isIntersecting) { c.start(); c.seenTimer = c.seenTimer || setTimeout(() => c.seen(), 1200); }
@@ -665,7 +720,7 @@
         const st = statusOf(seen, item);
         const canvas = h("canvas", { "aria-label": "Preview of " + item.meta.name, role: "img" });
         const pickBadge = () => item.pick ? h("span", { class: "badge pick", title: "Hand-picked by BTL" }, "BTL's pick") : null;
-        const played = !!item.text && BT.dialUse(item.text).any;
+        const played = !!item.played;
         const playBadge = () => played ? h("span", { class: "badge ok", title: "It reads the dials: you play it" }, "You play it") : null;
         const badges = h("div", { class: "badges" }, pickBadge(), playBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, badgesFor(null));
         const favBtn = starButton(item, () => { paintChips(); if (gated) gated.refresh(); });
@@ -686,8 +741,9 @@
         card._card = {
           start() {
             if (pl || item.flashing) { if (item.flashing) queueCheck(item, r => put(badges, pickBadge(), playBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r))); return; }
-            pl = new Player(canvas, item.meta.id, 30);
-            pl.load(item.text, { shape: prefs.shape, N: CARD_LEDS[prefs.shape], params: {}, seed: 7, warmup: 20 }).catch(e => { put(badges, h("span", { class: "badge bad" }, "Error: " + e.message)); });
+            const mine = pl = new Player(canvas, item.meta.id, 30);
+            textOf(item).then(text => { if (pl === mine) return mine.load(text, { shape: prefs.shape, N: CARD_LEDS[prefs.shape], params: {}, seed: 7, warmup: 20 }); })
+              .catch(e => { put(badges, h("span", { class: "badge bad" }, "Error: " + e.message)); });
             queueCheck(item, r => {
               put(badges, pickBadge(), playBadge(), item.reviewed ? h("span", { class: "badge ok" }, "Reviewed") : null, ...badgesFor(r));
               if (r.flashing) { item.flashing = true; if (pl) { pl.stop(); pl = null; } flashNote(); }
@@ -700,6 +756,10 @@
         else { grid.append(card); cardObserver.observe(card); }
       }
       if (gated) grid.append(gated.box);
+      const firstCard = grid.querySelector(".card");
+      for (const t of toyHits.slice(0, 12)) { const card = toyCard(t, true); if (toysFirst && firstCard) firstCard.before(card); else grid.append(card); cardObserver.observe(card); }
+      if (!gate && all > shown.length) grid.append(h("div", { style: "grid-column:1/-1;text-align:center;padding:8px 0" },
+        h("button", { class: "btn", type: "button", onclick: () => { pageSize += PAGE; render(); } }, "Show more (" + (all - shown.length) + " more)")));
     }
     // The pause after the first few: the rest sit blurred (not playing, hidden from screen readers)
     // under a note from BTL, until Keep browsing.
@@ -1018,6 +1078,7 @@
     const item = items.find(i => i.meta.id === id);
     if (!item) { put(app, h("div", { class: "banner" }, "No pattern called \"" + id + "\". ", h("a", { href: "#/" }, "Back to the library"))); return; }
     markSeen(item);   // opening a pattern clears its New / Updated mark
+    try { await textOf(item); } catch (e) { put(app, h("div", { class: "banner bad" }, "Couldn't load this pattern: " + e.message)); return; }
     const v = patternView({ text: item.text, meta: item.meta, reviewed: item.reviewed, origin: "library" });
     put(app, h("p", {}, h("a", { href: "#/" }, "← Library")), v.root);
     if (item.flashing) v.askFirst(); else v.startPlaying();
@@ -1190,6 +1251,7 @@
   // The starting point for a played pattern (a toy): it reads the dials.
   const TOY_TEMPLATE = '/* btlfx {"btlfx": 1, "id": "my-toy", "name": "My toy", "version": "1.0.0", "author": "me",\n' +
     '  "description": "Turn the dial to move the dot. The second dial changes its colour.",\n' +
+    '  "looks": "One bright dot on a dark strip that moves when you turn the dial.",\n' +
     '  "tags": ["game"], "leds": 150,\n' +
     '  "params": [{"id": "step", "label": "LEDs per click", "min": 1, "max": 10, "default": 2, "step": 1}]} */\n\n' +
     '// dial.turn   clicks turned since the last frame (+ one way, - the other)\n' +
@@ -1206,6 +1268,7 @@
     '}\n';
   const TEMPLATE = '/* btlfx {"btlfx": 1, "id": "my-pattern", "name": "My pattern", "version": "1.0.0", "author": "me",\n' +
     '  "description": "A colour wave. Change anything and press Check and preview.",\n' +
+    '  "looks": "Say what you see here in everyday words: what moves, which way, the colours.",\n' +
     '  "tags": ["mine"], "leds": 150,\n' +
     '  "params": [\n' +
     '    {"id": "speed", "label": "Speed", "min": 0, "max": 1, "default": 0.3, "step": 0.01},\n' +
@@ -1223,7 +1286,7 @@
     editing = { id: m[1], token: m[2], version: null };
     let item = null;
     try { item = (await loadLibrary()).find(i => i.meta.id === editing.id) || null; } catch (e) { log("warn", "Library unavailable for update: " + e.message); }
-    if (item) { editing.version = item.meta.version; store.set("draft", item.text); }
+    if (item) { editing.version = item.meta.version; try { store.set("draft", await textOf(item)); } catch (e) { log("warn", "Couldn't load " + item.file + " to update: " + e.message); } }
     log("info", "Update mode", { id: editing.id, inLibrary: !!item });
     showMake();
   }

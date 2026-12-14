@@ -1,5 +1,6 @@
 /* btlfx {"btlfx": 1, "id": "fireflies", "name": "Fireflies", "version": "1.0.0", "author": "BTL",
   "description": "Soft yellow-green fireflies glow up and fade at random over a dark summer night.",
+  "looks": "A dark strip with a few small yellow-green dots that fade in, glow and fade out at random places, like fireflies.",
   "tags": ["calm", "night", "random"], "leds": 150,
   "params": [
     {"id": "count", "label": "How many", "min": 1, "max": 40, "default": 10, "step": 1},

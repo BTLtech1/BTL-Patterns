@@ -6,28 +6,32 @@
       "id": "ball",
       "name": "Ball",
       "kind": "play",
-      "how": "Flick the dial: it flies, slows and bounces off the ends"
+      "how": "Flick the dial: it flies, slows and bounces off the ends",
+      "looks": "One coloured dot flies along a dark strip, slows down and bounces off the ends."
     },
     {
       "mode": 1,
       "id": "follow",
       "name": "Follow",
       "kind": "play",
-      "how": "The light tracks the dial exactly"
+      "how": "The light tracks the dial exactly",
+      "looks": "One dot of light moves along the strip exactly as the dial turns."
     },
     {
       "mode": 2,
       "id": "paint",
       "name": "Paint",
       "kind": "play",
-      "how": "Leaves a rainbow trail that stays"
+      "how": "Leaves a rainbow trail that stays",
+      "looks": "A moving dot paints a rainbow line behind it that stays lit."
     },
     {
       "mode": 4,
       "id": "fireworks",
       "name": "Fireworks",
       "kind": "play",
-      "how": "Flick to launch (harder = higher), turn to steer, it bursts into sparks"
+      "how": "Flick to launch (harder = higher), turn to steer, it bursts into sparks",
+      "looks": "A spark shoots along the strip and bursts into a spray of coloured sparks that fall and fade."
     },
     {
       "mode": 5,
@@ -36,133 +40,152 @@
       "kind": "play",
       "how": "Hangs in the middle; turn in rhythm to pump it higher",
       "extra": true,
-      "why": "Plays much like Spring"
+      "why": "Plays much like Spring",
+      "looks": "A light hangs in the middle and swings back and forth, higher each time you pump it."
     },
     {
       "mode": 6,
       "id": "spring",
       "name": "Spring",
       "kind": "play",
-      "how": "Turn to stretch the band; stop and it snaps back and wobbles"
+      "how": "Turn to stretch the band; stop and it snaps back and wobbles",
+      "looks": "A band of light stretches out from the middle, then snaps back and wobbles to a stop."
     },
     {
       "mode": 7,
       "id": "bounce",
       "name": "Bounce",
       "kind": "play",
-      "how": "LED 0 is the floor: turn one way to throw the ball up, the other way to slam it down so it bounces higher"
+      "how": "LED 0 is the floor: turn one way to throw the ball up, the other way to slam it down so it bounces higher",
+      "looks": "A ball of light is thrown up from one end, falls back and bounces, lower each time."
     },
     {
       "mode": 8,
       "id": "campfire",
       "name": "Campfire",
       "kind": "play",
-      "how": "Turn to stoke the fire; it dies down if you stop"
+      "how": "Turn to stoke the fire; it dies down if you stop",
+      "looks": "Flickering orange and red flames at one end that grow taller when stoked and die down when left."
     },
     {
       "mode": 9,
       "id": "rain",
       "name": "Rain and wind",
       "kind": "play",
-      "how": "Drops twinkle; the dial blows the wind"
+      "how": "Drops twinkle; the dial blows the wind",
+      "looks": "Small blue-white drops twinkle on and off across the strip and drift sideways with the wind."
     },
     {
       "mode": 10,
       "id": "swarm",
       "name": "Swarm",
       "kind": "play",
-      "how": "Fireflies chase the dial position"
+      "how": "Fireflies chase the dial position",
+      "looks": "A handful of small glowing dots chase a point along the strip and cluster around it, like fireflies."
     },
     {
       "mode": 11,
       "id": "rain-vs-fire",
       "name": "Rain vs Fire",
       "kind": "play",
-      "how": "Blue from one end, red from the other; the dial moves where they clash, with bigger explosions near the ends"
+      "how": "Blue from one end, red from the other; the dial moves where they clash, with bigger explosions near the ends",
+      "looks": "Blue fills the strip from one end and red from the other; where they meet there are bursts of light."
     },
     {
       "mode": 12,
       "id": "draw-erase",
       "name": "Draw & erase",
       "kind": "play",
-      "how": "Turn to draw a rainbow trail; go back over it and it erases from the tip"
+      "how": "Turn to draw a rainbow trail; go back over it and it erases from the tip",
+      "looks": "A dot draws a rainbow line as it moves, and rubs it out again when it goes back over it."
     },
     {
       "mode": 13,
       "id": "laser",
       "name": "Laser pointer",
       "kind": "play",
-      "how": "One red LED, no trail: flick to make it dart, creep it with the second dial (cats chase it)"
+      "how": "One red LED, no trail: flick to make it dart, creep it with the second dial (cats chase it)",
+      "looks": "One single red dot, with no tail, that darts along a dark strip."
     },
     {
       "mode": 14,
       "id": "pacman",
       "name": "Pac-Man",
       "kind": "auto",
-      "how": "Plays by itself, modelled on the WLED effect: Pac-Man runs up the strip eating dots with four ghosts in a tight row behind him; a power dot turns them blue and he chases them back to the start. The toy dial speeds him up one way (up to a third faster, enough to catch one or two; everything pauses for a second and the eaten ghost runs home as a pair of eyes) and gently slows him down the other way (keep at it and the ghosts catch him and the game restarts). The second dial hurries the ghosts"
+      "how": "Plays by itself, modelled on the WLED effect: Pac-Man runs up the strip eating dots with four ghosts in a tight row behind him; a power dot turns them blue and he chases them back to the start. The toy dial speeds him up one way (up to a third faster, enough to catch one or two; everything pauses for a second and the eaten ghost runs home as a pair of eyes) and gently slows him down the other way (keep at it and the ghosts catch him and the game restarts). The second dial hurries the ghosts",
+      "looks": "A yellow dot runs along the strip eating a row of small dots, with four coloured ghosts following in a line behind it."
     },
     {
       "mode": 15,
       "id": "beams",
       "name": "Beams",
       "kind": "auto",
-      "how": "Plays by itself: beams in random colours, lengths and speeds cross the strip from both ends. Where two overlap they blend into a new colour (never white), and some of them slow down while passing through each other. The toy dial sets their speed, the second dial how many"
+      "how": "Plays by itself: beams in random colours, lengths and speeds cross the strip from both ends. Where two overlap they blend into a new colour (never white), and some of them slow down while passing through each other. The toy dial sets their speed, the second dial how many",
+      "looks": "Long beams of light in different colours cross the strip from both ends and blend into new colours where they overlap."
     },
     {
       "mode": 16,
       "id": "fusion",
       "name": "Fusion",
       "kind": "auto",
-      "how": "Plays by itself until you join in: big balls bounce and blend colour with every bump (sparks show the colour they are heading for); two close enough in colour merge, and a ball that grows to five turns unstable: it only bounces from then on, and shatters at once or after one or two more hits. Turn the toy dial to take over a ball (white core) and ram the others to absorb them. The second dial sets how fast the rest drift"
+      "how": "Plays by itself until you join in: big balls bounce and blend colour with every bump (sparks show the colour they are heading for); two close enough in colour merge, and a ball that grows to five turns unstable: it only bounces from then on, and shatters at once or after one or two more hits. Turn the toy dial to take over a ball (white core) and ram the others to absorb them. The second dial sets how fast the rest drift",
+      "looks": "Big balls of colour bounce off each other, blend colours with every bump, merge, and sometimes shatter into sparks."
     },
     {
       "mode": 17,
       "id": "pinball",
       "name": "Pinball",
       "kind": "play",
-      "how": "Each dial is a paddle (white, red edges) at one end. Knock the balls about. Force a paddle back into its corner to wind up the plunger, then turn it back out to fire: the ball it launches goes hot and flies through the others, mixing colours; if it reaches the far paddle still hot, a new ball pops out. Pack all the balls into one block and it explodes into white light and specks of colour that dissolve"
+      "how": "Each dial is a paddle (white, red edges) at one end. Knock the balls about. Force a paddle back into its corner to wind up the plunger, then turn it back out to fire: the ball it launches goes hot and flies through the others, mixing colours; if it reaches the far paddle still hot, a new ball pops out. Pack all the balls into one block and it explodes into white light and specks of colour that dissolve",
+      "looks": "Balls of light are knocked back and forth between a white paddle at each end, mixing colours and sometimes exploding into white."
     },
     {
       "mode": 18,
       "id": "pong",
       "name": "Pong",
       "kind": "play",
-      "how": "A bouncy ball between a paddle at each end. Flick your dial out to swing as the ball arrives: the harder the swing the faster it flies back, and it slows as it rolls. Ball too fast? Turn your dial back into your own wall twice to fire an ice shard: if it meets the ball, the ball slows right down and stays pale blue and slow for a few seconds (then it recharges). Miss and the other side scores; first to 5. The computer plays the far end until someone turns the second dial"
+      "how": "A bouncy ball between a paddle at each end. Flick your dial out to swing as the ball arrives: the harder the swing the faster it flies back, and it slows as it rolls. Ball too fast? Turn your dial back into your own wall twice to fire an ice shard: if it meets the ball, the ball slows right down and stays pale blue and slow for a few seconds (then it recharges). Miss and the other side scores; first to 5. The computer plays the far end until someone turns the second dial",
+      "looks": "One ball bounces between a paddle at each end of the strip, like the video game."
     },
     {
       "mode": 19,
       "id": "music",
       "name": "Music",
       "kind": "music",
-      "how": "Follows what a computer is playing, using the BTL Music app on the same Wi-Fi. Bass hits, claps, hi-hats, soft notes and chord changes each get their own light, over a glow in the chord's colour. Calm by design: no white flashes, everything fades in and out, each kind of event at most about three times a second. The toy dial sets how big the hits are, the second dial the glow"
+      "how": "Follows what a computer is playing, using the BTL Music app on the same Wi-Fi. Bass hits, claps, hi-hats, soft notes and chord changes each get their own light, over a glow in the chord's colour. Calm by design: no white flashes, everything fades in and out, each kind of event at most about three times a second. The toy dial sets how big the hits are, the second dial the glow",
+      "looks": "A soft glow of one colour with separate flashes of light for bass hits, claps and hi-hats, moving with the music."
     },
     {
       "mode": 20,
       "id": "music-bars",
       "name": "Music bars",
       "kind": "music",
-      "how": "The BTL Music app again, as level bars: the strip is split into sections with dark gaps, one bar per pitch range from bass to treble, each with a peak marker that sinks slowly. The toy dial sets how tall the bars reach, the second dial how many bars (2 to 8)"
+      "how": "The BTL Music app again, as level bars: the strip is split into sections with dark gaps, one bar per pitch range from bass to treble, each with a peak marker that sinks slowly. The toy dial sets how tall the bars reach, the second dial how many bars (2 to 8)",
+      "looks": "The strip is split into sections, each a level bar that jumps with one part of the music, with a marker that sinks slowly."
     },
     {
       "mode": 21,
       "id": "matrix",
       "name": "Matrix",
       "kind": "auto",
-      "how": "Plays by itself: green code rain. Pale-green heads fall along the strip leaving green trails that fade and flicker. The toy dial sets the speed, the second dial how many drops; click the second dial and it sets the trail length instead"
+      "how": "Plays by itself: green code rain. Pale-green heads fall along the strip leaving green trails that fade and flicker. The toy dial sets the speed, the second dial how many drops; click the second dial and it sets the trail length instead",
+      "looks": "Pale green dots fall along the strip leaving fading green trails that flicker, like the falling code in The Matrix."
     },
     {
       "mode": 22,
       "id": "led-finder",
       "name": "LED finder",
       "kind": "setup",
-      "how": "For setting up: one bright LED that the toy dial moves one LED a click (the second dial ten; click it for a red light instead of white), with a faint mark every 50 LEDs. The settings page shows its number, with buttons that fill it in as where the toy starts or ends, or where the strip turns a corner"
+      "how": "For setting up: one bright LED that the toy dial moves one LED a click (the second dial ten; click it for a red light instead of white), with a faint mark every 50 LEDs. The settings page shows its number, with buttons that fill it in as where the toy starts or ends, or where the strip turns a corner",
+      "looks": "One bright white light on a dark strip that steps along one light at a time, with a faint mark every 50."
     },
     {
       "mode": 23,
       "id": "colour-drop",
       "name": "Colour drop",
       "kind": "play",
-      "how": "Bars of random lengths fall onto a stack. Turn to change the falling bar's colour: land it on the same colour and both pop. The second dial drops it faster"
+      "how": "Bars of random lengths fall onto a stack. Turn to change the falling bar's colour: land it on the same colour and both pop. The second dial drops it faster",
+      "looks": "Coloured bars fall one at a time onto a stack; a bar that lands on the same colour makes both vanish."
     }
   ]
 }

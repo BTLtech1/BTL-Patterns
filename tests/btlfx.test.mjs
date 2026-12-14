@@ -350,3 +350,79 @@ test("played patterns: boards say why they can't keep one", async () => {
   assert.equal(f.ok, false);
   assert.match(f.errors[0].msg, /reads the dials/);
 });
+
+// ---------------------------------------------------------------- finding patterns by describing them
+const Search = createRequire(import.meta.url)(path.join(root, "site/search.js"));
+const catalogue = () => JSON.parse(readFileSync(path.join(root, "site/library/catalog.json"), "utf8"));
+const searchAll = () => { const c = catalogue(); return Search.build([...c.patterns.map(p => ({ ...p, kind: "pattern" })), ...c.toys.map(t => ({ ...t, description: t.how, kind: "toy" }))]); };
+
+test("what it looks like: the checker names what the lights do", () => {
+  const N = 120, run = (draw, seconds = 6) => { const L = BT.Looker(N), dt = 1 / 30; for (let f = 0; f < seconds * 30; f++) { const leds = new Float32Array(N * 3); draw(leds, f, f * dt); L.feed(leds, dt); } return L.report(); };
+  // a dot with a fading tail that runs one way, changing colour
+  const comet = run((leds, f, t) => { const head = (f * 1.5) % N; for (let k = 0; k < 12; k++) { const i = Math.floor(head - k); if (i < 0) continue; const [r, g, b] = hsv((t * 0.3) % 1, 1, 1 - k / 12); leds[i * 3] = r; leds[i * 3 + 1] = g; leds[i * 3 + 2] = b; } });
+  for (const w of ["a few lights", "travels", "leaves a trail", "changes colour"]) assert.ok(comet.tags.includes(w), "comet should be \"" + w + "\": " + comet.tags);
+  assert.ok(!comet.tags.includes("sparkles") && !comet.tags.includes("fills the strip"));
+  // the whole strip one steady blue
+  const still = run((leds) => { for (let i = 0; i < N; i++) leds[i * 3 + 2] = 0.8; });
+  assert.deepEqual(still.tags, ["fills the strip", "still"]); assert.deepEqual(still.colours, ["blue"]);
+  // the whole strip getting brighter and dimmer
+  const breathe = run((leds, f, t) => { for (let i = 0; i < N; i++) leds[i * 3] = 0.5 + 0.45 * Math.sin(t * 2); });
+  assert.ok(breathe.tags.includes("pulses") && breathe.tags.includes("fills the strip") && !breathe.tags.includes("travels"), String(breathe.tags));
+  // white points popping up at random
+  const rnd = BT.mulberry32(5);
+  const spark = run((leds, f) => { if (f % 3 === 0) spark_at = 6 + Math.floor(rnd() * (N - 12)); for (let c = 0; c < 3; c++) leds[spark_at * 3 + c] = 1; });
+  assert.ok(spark.tags.includes("sparkles") && spark.colours.includes("white"), String(spark.tags) + " " + spark.colours);
+  // a rainbow along the strip
+  const bow = run((leds, f, t) => { for (let i = 0; i < N; i++) { const [r, g, b] = hsv((i / N + t * 0.05) % 1, 1, 1); leds[i * 3] = r; leds[i * 3 + 1] = g; leds[i * 3 + 2] = b; } });
+  assert.ok(bow.tags.includes("rainbow") && bow.tags.includes("fills the strip"), String(bow.tags));
+  // nothing lit: nothing to say
+  assert.deepEqual(run(() => {}).tags, []);
+  // only words from the published list
+  for (const r of [comet, still, breathe, spark, bow]) for (const w of r.tags) assert.ok(BT.LOOK_WORDS.includes(w), w);
+});
+let spark_at = 10;
+// hue 0 to 1 -> [r, g, b], 0 to 1 (for drawing test frames)
+function hsv(h, sat, val) { const i = Math.floor(h * 6), f = h * 6 - i, p = val * (1 - sat), q = val * (1 - f * sat), t = val * (1 - (1 - f) * sat); return [[val, t, p], [q, val, p], [p, val, t], [p, q, val], [t, p, val], [val, p, q]][i % 6]; }
+
+test("search: an everyday description finds the closest patterns first", () => {
+  const idx = searchAll(), top = (q, n = 3) => Search.search(idx, q).slice(0, n).map(r => r.entry.id);
+  const beam = top("a small beam of light that travels and changes color as it goes leaving a trail of sparkles behind", 2);
+  assert.deepEqual(beam.sort(), ["dial-comet", "rainbow-comet"]);
+  assert.equal(top("northern lights")[0], "aurora");
+  assert.equal(top("falling green code")[0], "matrix");                         // a toy
+  assert.equal(top("police")[0], "police-lights");
+  assert.equal(top("sand timer")[0].slice(0, 13), "btl-hourglass");
+  assert.equal(top("ping pong game")[0], "pong");
+  assert.equal(top("blue waves")[0], "ocean-waves");
+  assert.equal(top("racing comet")[0], "rainbow-comet");                        // the word typed beats its synonyms
+  assert.ok(top("something calm and warm for bedtime", 4).includes("amber-ember"));
+  assert.ok(top("spar", 8).includes("fireflies"));                              // half-typed words still find things
+  assert.deepEqual(Search.search(idx, "qqqzzz"), []);
+  assert.deepEqual(Search.search(idx, "the a of and"), []);                     // nothing but filler: no search
+  // words that mean the same count as one idea; filler is dropped
+  assert.deepEqual(Search.ideas("A twinkling streak that races"), ["sparkle", "beam", "travel"]);
+});
+
+test("search: holds up on a library of thousands", () => {
+  const big = Array.from({ length: 5000 }, (_, k) => ({ id: "p" + k, name: "Pattern " + k, looks: k % 50 === 7 ? "a red comet with a long trail" : "the whole strip glows " + ["blue", "green", "pink"][k % 3], tags: ["calm"] }));
+  const idx = Search.build(big), t0 = Date.now(), r = Search.search(idx, "red comet with a trail");
+  assert.ok(Date.now() - t0 < 500, "a search over 5,000 took " + (Date.now() - t0) + " ms");
+  assert.equal(r.length, 100); assert.ok(r.every(x => x.entry.looks.startsWith("a red comet")));
+});
+
+test("the catalogue matches the library and is up to date", () => {
+  const c = catalogue(), files = readdirSync(path.join(root, "site/library")).filter(f => f.endsWith(".btlfx"));
+  assert.equal(c.patterns.length, files.length);
+  for (const p of c.patterns) {
+    assert.ok(files.includes(p.file) && p.id && p.name && p.version, p.file);
+    assert.ok(p.looks && p.looks.length >= 25, p.id + " needs a looks line");
+    for (const w of p.seen) assert.ok(BT.LOOK_WORDS.includes(w), p.id + ": " + w);
+    assert.equal(p.code, undefined);                                           // never the code itself
+  }
+  assert.ok(c.toys.length >= 20 && c.toys.every(t => t.id && t.name && t.looks));
+  const txt = readFileSync(path.join(root, "site/library/catalog.txt"), "utf8"), llms = readFileSync(path.join(root, "site/llms.txt"), "utf8");
+  for (const p of c.patterns) assert.ok(txt.includes("#/p/" + p.id), p.id + " missing from catalog.txt");
+  assert.ok(llms.includes("library/catalog.txt") && llms.includes("library/catalog.json") && llms.startsWith("# BTL Patterns"));
+  const r = spawnSync(process.execPath, [path.join(root, "tools/build-index.mjs"), "--check"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});

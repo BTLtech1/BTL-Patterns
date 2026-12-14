@@ -1,5 +1,6 @@
 /* btlfx {"btlfx": 1, "id": "aurora", "name": "Aurora", "version": "1.1.0", "author": "BTL",
   "description": "Slow curtains of green and violet drift and fold, like the northern lights. Looks best on a matrix or shelves.",
+  "looks": "Soft bands of green and violet light drift slowly along the strip and fade into each other, like northern lights.",
   "tags": ["calm", "night", "green"], "leds": 150,
   "params": [
     {"id": "speed", "label": "Drift speed", "min": 0.02, "max": 0.5, "default": 0.12, "step": 0.01},

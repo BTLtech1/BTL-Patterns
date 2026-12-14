@@ -1,5 +1,6 @@
 /* btlfx {"btlfx": 1, "id": "beat-pulse", "name": "Beat Pulse", "version": "1.0.0", "author": "BTL",
   "description": "Music makes it move: every beat sends a pulse out from the middle, the bass sets how far it goes, and the colour steps along with the song.",
+  "looks": "On every beat a ring of light bursts out from the middle towards both ends and fades; the colour steps to a new one as the song goes on.",
   "tags": ["music", "party"], "audio": true, "leds": 150,
   "params": [
     {"id": "spread", "label": "Pulse speed", "min": 20, "max": 300, "default": 120, "step": 5},

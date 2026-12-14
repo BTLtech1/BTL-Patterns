@@ -14,7 +14,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "0.5.0";   // engine version (shown in the page footer and logs)
+  const VERSION = "0.6.0";   // engine version (shown in the page footer and logs)
   const FORMAT = 1;          // .btlfx format version this engine reads
   const MAX_BYTES = 32768;   // pattern files bigger than this are refused
   const MAX_LEDS = 2048;
@@ -96,8 +96,9 @@
     if (typeof meta.version !== "string" || !/^\d+\.\d+\.\d+$/.test(meta.version)) e.push("\"version\" must look like 1.0.0");
     if (meta.author !== undefined && (typeof meta.author !== "string" || meta.author.length > 40)) e.push("\"author\" is optional, and 40 characters max");
     if (meta.description !== undefined && (typeof meta.description !== "string" || meta.description.length > 400)) e.push("\"description\" is optional, and 400 characters max");
+    if (meta.looks !== undefined && (typeof meta.looks !== "string" || meta.looks.length > 300)) e.push("\"looks\" is optional: what you see, in a sentence or two (300 characters max)");
     if (meta.tags !== undefined && (!Array.isArray(meta.tags) || meta.tags.length > 12 || !meta.tags.every(t => typeof t === "string" && t.length > 0 && t.length <= 20))) e.push("\"tags\" is optional: a list of short words");
-    const shown = [["name", meta.name], ["author", meta.author], ["description", meta.description]];
+    const shown = [["name", meta.name], ["author", meta.author], ["description", meta.description], ["looks", meta.looks]];
     if (Array.isArray(meta.tags)) meta.tags.forEach(t => shown.push(["tags", t]));
     if (Array.isArray(meta.params)) meta.params.forEach((p, k) => { if (p) { shown.push(["setting " + (k + 1), p.label]); if (Array.isArray(p.options)) p.options.forEach(o => shown.push(["setting " + (k + 1), o])); } });
     for (const [where, t] of shown) if (badWords(t)) e.push("The " + where + " uses a word that isn't allowed. Please pick a different one.");
@@ -467,6 +468,100 @@
     else { if (every(1)) o.tap2 = true; if (every(5)) o.turn = -1; }
     return o;
   }
+  // ---------------------------------------------------------------- what it looks like
+  // Watches a pattern play and says, in a fixed set of plain words, what the lights do: how much of the
+  // strip is lit, whether things move and which way, sparkles, trails, pulsing, and the colours. The
+  // library's search and its catalogue use these, so every pattern is described the same way whatever
+  // its author wrote. Fed the same frames as the Meter (floats 0 to 1, in LED order along the strip).
+  const LOOK_WORDS = ["fills the strip", "a few lights", "still", "slow", "fast", "travels", "back and forth", "sparkles", "leaves a trail", "pulses", "changes colour", "rainbow"];
+  const COLOUR_NAMES = ["red", "orange", "yellow", "green", "green", "green", "cyan", "blue", "blue", "purple", "pink", "pink"];   // twelve slices of the colour wheel
+  function Looker(N) {
+    const prev = new Float32Array(N), v = new Float32Array(N), peak = new Uint8Array(N), wasPeak = new Uint8Array(N);
+    const hueAll = new Float64Array(12), hueWin = new Float64Array(12), winTop = [];
+    let frames = 0, t = 0, winT = 0, white = 0, colour = 0;
+    let cov = 0, motion = 0, right = 0, left = 0, sparks = 0, trails = 0, sparse = 0, bSum = 0, bSq = 0, spread = 0;
+    return {
+      feed(leds, dt) {
+        let lit = 0, B = 0, head = 0, change = 0, spikes = 0;
+        const hueNow = new Float64Array(12);
+        for (let i = 0; i < N; i++) {
+          const r = Math.max(0, Math.min(1, leds[i * 3] || 0)), g = Math.max(0, Math.min(1, leds[i * 3 + 1] || 0)), b = Math.max(0, Math.min(1, leds[i * 3 + 2] || 0));
+          const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+          v[i] = mx; B += mx;
+          if (mx > 0.06) lit++;
+          if (mx > v[head]) head = i;
+          if (mx > 0.06) {
+            if (mx - mn < mx * 0.25) white += mx;
+            else {
+              const d = mx - mn, h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;   // 0 to 6 round the wheel
+              const bin = Math.floor(((h * 2 + 0.5) % 12 + 12) % 12);
+              hueAll[bin] += mx; hueWin[bin] += mx; hueNow[bin] += mx; colour += mx;
+            }
+          }
+        }
+        B /= N; cov += lit / N; bSum += B; bSq += B * B;
+        // how many slices of the colour wheel are on the strip at this moment (a rainbow has many at once)
+        let nowTotal = 0, nowBins = 0; for (let k = 0; k < 12; k++) nowTotal += hueNow[k];
+        if (nowTotal > 0) { for (let k = 0; k < 12; k++) if (hueNow[k] > nowTotal * 0.06) nowBins++; spread += nowBins; }
+        if (frames > 0) {
+          // movement: how much changed, and whether the picture is the last one slid along (and which way)
+          const err = new Float64Array(9);
+          for (let i = 4; i < N - 4; i++) {
+            const d0 = Math.abs(v[i] - prev[i]); change += d0;
+            // a sparkle: one small point of light, dark either side, appearing where there wasn't one a
+            // moment ago (a dot that just moved along one LED doesn't count)
+            peak[i] = v[i] > 0.15 && v[i] >= v[i - 1] && v[i] >= v[i + 1] && v[i - 2] < v[i] * 0.5 && v[i + 2] < v[i] * 0.5 ? 1 : 0;
+            if (peak[i]) { let near = 0; for (let k = Math.max(0, i - 8); k <= i + 8 && k < N; k++) near |= wasPeak[k]; if (!near) spikes++; }
+            for (let k = -4; k <= 4; k++) err[k + 4] += Math.abs(v[i] - prev[i - k]);
+          }
+          motion += change / N / (B + 0.02);
+          let best = 4; for (let k = 0; k < 9; k++) if (err[k] < err[best]) best = k;
+          if (best !== 4 && err[best] < err[4] * 0.75 && change / N > 0.0015) { if (best > 4) right++; else left++; }
+          sparks += spikes / N;
+          // a trail: from the brightest LED, light that fades away a long way on one side and stops short on the other
+          if (lit / N < 0.5 && v[head] > 0.2) {
+            sparse++;
+            let a = 0, b2 = 0;
+            for (let j = head - 1; j >= 0 && v[j] > 0.03 && v[j] <= v[j + 1] + 0.03; j--) a++;
+            for (let j = head + 1; j < N && v[j] > 0.03 && v[j] <= v[j - 1] + 0.03; j++) b2++;
+            if (Math.max(a, b2) >= 6 && Math.max(a, b2) >= 2.5 * (Math.min(a, b2) + 1)) trails++;
+          }
+        }
+        prev.set(v); wasPeak.set(peak); frames++; t += dt; winT += dt;
+        if (winT >= 1) {                       // once a second: the main colour of that second
+          let top = -1, sum = 0; for (let k = 0; k < 12; k++) { sum += hueWin[k]; if (top < 0 || hueWin[k] > hueWin[top]) top = k; }
+          if (sum > 0) winTop.push(top);
+          hueWin.fill(0); winT = 0;
+        }
+      },
+      report() {
+        const n = Math.max(1, frames - 1), tags = [], colours = [];
+        const coverage = cov / Math.max(1, frames), move = motion / n, moving = (right + left) / n;
+        const mean = bSum / Math.max(1, frames), sd = Math.sqrt(Math.max(0, bSq / Math.max(1, frames) - mean * mean));
+        if (mean < 0.002) return { tags: [], colours: [], coverage: 0, motion: 0 };
+        if (coverage > 0.85) tags.push("fills the strip"); else if (coverage < 0.12) tags.push("a few lights");
+        if (move < 0.004) tags.push("still"); else if (move < 0.03) tags.push("slow"); else if (move > 0.15) tags.push("fast");
+        if (moving > 0.3) {
+          const lead = Math.max(right, left) / (right + left);
+          tags.push(lead > 0.8 ? "travels" : "back and forth");
+        }
+        const sparkRate = t > 0 ? sparks / t : 0;          // new points of light, per LED, per second
+        if (sparkRate > 0.006) tags.push("sparkles");
+        if (moving > 0.3 && sparse > n * 0.3 && trails > sparse * 0.3) tags.push("leaves a trail");
+        if (mean > 0 && sd / mean > 0.25 && moving <= 0.3) tags.push("pulses");
+        // colours: slices holding a fair share of the light, by name, strongest first
+        const total = colour + white, share = new Map();
+        for (let k = 0; k < 12; k++) if (hueAll[k] > 0) share.set(COLOUR_NAMES[k], (share.get(COLOUR_NAMES[k]) || 0) + hueAll[k]);
+        if (white > 0) share.set("white", white);
+        [...share.entries()].sort((a, b) => b[1] - a[1]).forEach(([name, w]) => { if (total > 0 && w / total > 0.1) colours.push(name); });
+        const atOnce = spread / Math.max(1, frames);
+        if (atOnce >= 4.5) tags.push("rainbow");
+        else if (new Set(winTop).size >= 3) tags.push("changes colour");   // one or two colours at a time, but the main one moves round the wheel
+        return { tags, colours, coverage: +coverage.toFixed(3), motion: +move.toFixed(4), sparkle: +sparkRate.toFixed(4) };
+      },
+    };
+  }
+
   function check(text, compileFn, opts) {
     opts = Object.assign({ N: 300, seconds: 20, fps: 30, maxFrameMs: 25, now: () => Date.now() }, opts || {});
     const sc = staticCheck(text);
@@ -478,7 +573,7 @@
     let inst;
     try { inst = instantiate(text, compileFn, { N: opts.N, layoutKind: opts.layoutKind, seed: opts.seed }); }
     catch (e) { report.errors.push("Couldn't start: " + e.message); return report; }
-    const meter = Meter(inst.N), dt = 1 / opts.fps, frames = Math.round(opts.seconds * opts.fps);
+    const meter = Meter(inst.N), looker = Looker(inst.N), dt = 1 / opts.fps, frames = Math.round(opts.seconds * opts.fps);
     let slowest = 0, total = 0, nan = false;
     const beat = 60 / 120;
     const played = inst.dials.any;
@@ -493,9 +588,10 @@
       const ms = opts.now() - t0;
       total += ms; if (ms > slowest) slowest = ms;
       if (!nan) for (let i = 0; i < leds.length; i++) if (leds[i] !== leds[i]) { nan = true; break; }
-      meter.feed(leds, dt);
+      meter.feed(leds, dt); looker.feed(leds, dt);
     }
     const st = meter.report();
+    report.looks = looker.report();           // what it looks like, in the library's fixed words
     st.msAvg = frames ? total / frames : 0; st.msPeak = slowest; st.N = inst.N; st.watts = st.ampsAvg * 5;
     report.stats = st;
     if (nan) report.warnings.push("Some colours came out as NaN (shown as off)");
@@ -545,7 +641,7 @@
   }
 
   const API = { VERSION, FORMAT, PALETTES, paletteRgb, MAX_BYTES, MAX_LEDS, BANNED, PREAMBLE_LINES, parse, setMeta, validateMeta, badWords, slugify, TAGS, MAX_TAGS, defaultParams, staticCheck, stripCode,
-    makeLayout, instantiate, wrapSource, dialUse, testHands, toBytes, Meter, check, encodeShare, decodeShare, hsvToRgb, mulberry32 };
+    makeLayout, instantiate, wrapSource, dialUse, testHands, toBytes, Meter, Looker, LOOK_WORDS, check, encodeShare, decodeShare, hsvToRgb, mulberry32 };
   root.BTLFX = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof self !== "undefined" ? self : globalThis);

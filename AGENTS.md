@@ -49,3 +49,21 @@ Bump `APP_VERSION` in `site/app.js` for page changes and `VERSION` in `site/engi
 4. **The format is public.** Patterns people already made must keep working. Add new helpers; don't change what existing ones do. Bump `FORMAT` only for a breaking change.
 5. **User-facing text** (page, README): short sentences, no jargon.
 6. The website (a separate private repo) treats this repo as read-only and replaces only `theme.css` and `site.json`.
+
+## Finding patterns: the catalogue and the search
+
+- Every library pattern needs a `"looks"` line in its header: what you see, in everyday words. The checker
+  fails a library pattern without one.
+- `BT.Looker` (in `site/engine/btlfx-core.js`) watches a pattern play inside `check()` and reports what the
+  lights do in a fixed list of words (`BT.LOOK_WORDS`) plus colours. Change a threshold there and the
+  catalogue changes: rebuild it and look at what each pattern is now called.
+- `node tools/build-index.mjs` writes `site/library/index.json`, `site/library/catalog.json`,
+  `site/library/catalog.txt` and `site/llms.txt` together (`--check` covers all four). GitHub rebuilds and
+  commits them after a merge. Never edit them by hand.
+- The library page loads `catalog.json`, not the pattern files. A pattern's code is fetched by `textOf(item)`
+  when it first plays: `item.text` is empty until then, so anything that needs the code must await `textOf`.
+- `site/search.js` is the search (`BTLSearch.build`, `BTLSearch.search`), also used by the tests. New synonyms
+  go in its `GROUPS` list. Keep the file plain ASCII.
+- Built for thousands: the page builds 24 cards at a time ("Show more"). Meaning-based search (comparing
+  sentence meanings with numbers worked out ahead of time) is not built: it needs a service to turn the typed
+  sentence into numbers, which would live on BTL Studios' Worker.

@@ -26,7 +26,8 @@ A pattern is one text file of JavaScript. The first comment is a JSON header:
 
 ```js
 /* btlfx {"btlfx": 1, "id": "my-wave", "name": "My wave", "version": "1.0.0", "author": "me",
-  "description": "One or two sentences.", "tags": ["calm"], "leds": 150, "audio": false,
+  "description": "One or two sentences.", "looks": "What you see, in everyday words.",
+  "tags": ["calm"], "leds": 150, "audio": false,
   "params": [
     {"id": "speed", "label": "Speed", "min": 0, "max": 1, "default": 0.3, "step": 0.01},
     {"id": "sparkle", "label": "Sparkle", "type": "toggle", "default": true}
@@ -47,6 +48,7 @@ Header fields:
 | `version` | yes | Like `1.0.0`. Bump it when you change the pattern |
 | `author` | no | Up to 40 characters. Leave it out to stay anonymous |
 | `description`, `tags` | no | Shown on the card (description up to 400 characters) |
+| `looks` | for the library | What you see, in a sentence or two of everyday words (up to 300 characters): what moves, which way, the colours, whether it leaves a trail. People find patterns by describing them, so write it the way someone who has never seen it would ask for it: "A small bright beam races along a dark strip, changing colour and leaving a fading tail." |
 | `leds` | no | The LED count it looks best on |
 | `audio` | no | `true` if it reacts to music (the page then offers a demo beat or the microphone) |
 | `params` | no | Up to 12 settings: sliders (`range`, with `min`, `max`, `default`, `step`, optional `unit`), checkboxes (`toggle`) or drop-down lists (`choice`, with `options` and the number of the `default` option, starting at 0). A choice's value is the option's number |
@@ -138,3 +140,20 @@ node --test tests/btlfx.test.mjs            # engine tests
 - The **Log** button at the bottom of the page shows what happened (patterns starting, errors with line numbers, checks, timings). **Copy** puts it on the clipboard for a bug report. It stays on your device.
 - The browser console shows the same lines, starting with `[BTL]`.
 - Opening `index.html` straight from disk won't work (browsers block workers from files). Serve the folder, for example `cd web && python3 -m http.server`, then open http://localhost:8000/patterns/.
+
+## How patterns are found
+
+People search the library by describing what they want to see, and AI agents read the catalogue. Three things
+feed that, per pattern:
+
+- **`looks`**, written by you (above).
+- **What the checker saw.** While it plays your pattern to count flashes, it also notes what the lights do, in
+  a fixed set of words: fills the strip, a few lights, still, slow, fast, travels, back and forth, sparkles,
+  leaves a trail, pulses, changes colour, rainbow, plus the colours. Nobody types these, so they're the same
+  for every pattern.
+- **`tags`**, `name` and `description`.
+
+They're gathered into `site/library/catalog.json` (and `catalog.txt`, the same as plain text) by
+`tools/build-index.mjs`. The page loads the catalogue to list and search, and only fetches a pattern's code when
+it plays. `site/llms.txt` tells AI agents where those files are. The search itself is `site/search.js`: it drops
+filler words, treats words that mean the same as one idea (beam, comet, streak), and ranks the closest first.

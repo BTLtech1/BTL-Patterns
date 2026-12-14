@@ -1,5 +1,6 @@
 /* btlfx {"btlfx": 1, "id": "dial-comet", "name": "Dial Comet", "version": "1.0.0", "author": "BTL",
   "description": "A comet you steer: turn the dial to push it along the strip and it glides on, slowing down by itself. The second dial changes its colour, and pressing it drops a spark. A starting point for making your own played patterns.",
+  "looks": "One small bright dot with a short tail slides along a dark strip wherever you push it, and coasts to a stop.",
   "tags": ["game", "calm"], "leds": 150,
   "params": [
     {"id": "push", "label": "Push per click", "min": 0.2, "max": 3, "default": 1, "step": 0.1},

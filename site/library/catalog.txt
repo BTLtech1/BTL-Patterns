@@ -1,0 +1,240 @@
+BTL pattern library: 13 light patterns and 23 toys for LED strips
+https://btlstudios.org/patterns/
+
+Each entry: name, link, what it looks like, what the checker saw, tags, settings.
+
+PATTERNS
+
+BTL Hourglass (btl-hourglass)
+  https://btlstudios.org/patterns/#/p/btl-hourglass
+  Looks like: A pile of many-coloured grains sits at one end; single grains drop off one at a time, fall along the strip, change colour and land in a growing pile at the other end.
+  About: A real hourglass: the sand starts piled at the far end and drips grain by grain to the other end, then it flips and runs back (on a ring it keeps going round). Every drip lands its own way (a plain drop, a slam that kicks the pile up, a soft landing or a hop). Each grain has its own palette colour and changes colour when it falls.
+  Measured: sparkles, rainbow, green, blue, orange, red, yellow
+  Tags: sand, particles, calm
+  Settings: Time between drips; How much sand; Gravity; Colours; Palette; Colour shift; Change colour when it falls; Random drip types
+  File: https://btlstudios.org/patterns/library/btl-hourglass.btlfx
+
+BTL Hourglass Amber (btl-hourglass-amber)
+  https://btlstudios.org/patterns/#/p/btl-hourglass-amber
+  Looks like: A pile of amber grains sits at one end; single grains drop off one at a time, fall along the strip and land in a growing pile at the other end.
+  About: The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.
+  Measured: sparkles, orange
+  Tags: sand, particles, calm, amber, warm
+  Settings: Time between drips; How much sand; Gravity; Colours; Palette; Colour shift; Change colour when it falls; Random drip types
+  File: https://btlstudios.org/patterns/library/btl-hourglass-amber.btlfx
+
+Amber Ember (amber-ember)
+  https://btlstudios.org/patterns/#/p/amber-ember
+  Looks like: The whole strip glows deep orange like hot coals, slowly brightening and dimming with a faint flicker.
+  About: A deep amber glow that slowly breathes and flickers like coals. Made to look like a single warm colour, not a rainbow mix.
+  Measured: fills the strip, still, orange
+  Tags: warm, calm, amber
+  Settings: Flicker speed; Warmth (red to gold); Flicker depth; Ember size
+  File: https://btlstudios.org/patterns/library/amber-ember.btlfx
+
+Candle (candle)
+  https://btlstudios.org/patterns/#/p/candle
+  Looks like: Every light is a small orange flame. They hold steady, or flicker and dip as waves of wind pass along the strip.
+  About: Every LED is its own little candle flame: warm and steady with no wind, and the more wind you give it the more the flames flicker and lean as draughts pass along the strip.
+  Measured: fills the strip, slow, orange
+  Tags: warm, calm, amber
+  Settings: Flame colour (red to yellow); Wind (how much it wavers); Brightness
+  File: https://btlstudios.org/patterns/library/candle.btlfx
+
+Ocean Waves (ocean-waves)
+  https://btlstudios.org/patterns/#/p/ocean-waves
+  Looks like: The whole strip is blue and teal, with brighter swells rolling slowly along it and white tips on the crests.
+  About: Rolling blue and teal swells with white foam on the crests.
+  Measured: fills the strip, slow, blue
+  Tags: calm, blue, water
+  Settings: Wave speed; Wave size; Foam
+  File: https://btlstudios.org/patterns/library/ocean-waves.btlfx
+
+Fireflies (fireflies)
+  https://btlstudios.org/patterns/#/p/fireflies
+  Looks like: A dark strip with a few small yellow-green dots that fade in, glow and fade out at random places, like fireflies.
+  About: Soft yellow-green fireflies glow up and fade at random over a dark summer night.
+  Measured: a few lights, slow, sparkles, yellow, green
+  Tags: calm, night, random
+  Settings: How many; Glow length; Night sky
+  File: https://btlstudios.org/patterns/library/fireflies.btlfx
+
+Beat Pulse (beat-pulse)
+  https://btlstudios.org/patterns/#/p/beat-pulse
+  Looks like: On every beat a ring of light bursts out from the middle towards both ends and fades; the colour steps to a new one as the song goes on.
+  About: Music makes it move: every beat sends a pulse out from the middle, the bass sets how far it goes, and the colour steps along with the song.
+  Measured: fast, travels, changes colour, green, blue, pink, reacts to music
+  Tags: music, party
+  Settings: Pulse speed; Colour step per beat; Background glow
+  File: https://btlstudios.org/patterns/library/beat-pulse.btlfx
+
+Rainbow Comet (rainbow-comet)
+  https://btlstudios.org/patterns/#/p/rainbow-comet
+  Looks like: A small bright beam of light races along a dark strip, changing colour as it goes and leaving a fading tail behind it, then bounces back.
+  About: A bright comet races up and down the strip, changing colour, and leaves a fading tail.
+  Measured: a few lights, fast, back and forth, leaves a trail, changes colour, green, blue, pink
+  Tags: fast, rainbow
+  Settings: Speed (LEDs a second); Tail length; Colour change
+  File: https://btlstudios.org/patterns/library/rainbow-comet.btlfx
+
+Aurora (aurora)
+  https://btlstudios.org/patterns/#/p/aurora
+  Looks like: Soft bands of green and violet light drift slowly along the strip and fade into each other, like northern lights.
+  About: Slow curtains of green and violet drift and fold, like the northern lights. Looks best on a matrix or shelves.
+  Measured: fills the strip, slow, green, purple
+  Tags: calm, night, green
+  Settings: Drift speed; Violet edges; Stars
+  File: https://btlstudios.org/patterns/library/aurora.btlfx
+
+Slow Breath (breathe)
+  https://btlstudios.org/patterns/#/p/breathe
+  Looks like: The whole strip is one colour that slowly gets brighter and dimmer, over and over, like breathing.
+  About: One colour slowly brightens and dims, like calm breathing. Set the pace to breathe along (4 to 6 breaths a minute is relaxing).
+  Measured: fills the strip, slow, pulses, blue
+  Tags: calm, relax
+  Settings: Breaths a minute; Colour; Lowest brightness
+  File: https://btlstudios.org/patterns/library/breathe.btlfx
+
+BTL Tetris (btl-tetris)
+  https://btlstudios.org/patterns/#/p/btl-tetris
+  Looks like: Coloured blocks fall one after another and stack up; matching blocks or full rows vanish and the stack drops down.
+  About: Blocks play Tetris by themselves on a matrix: pieces fall, turn and slide into place, full rows fade away, and the game starts over when the stack reaches the top. On a strip, bars in four colours drop and stack; once two more have landed on top of two matching bars, the match pops and everything above drops down.
+  Measured: fast, travels, leaves a trail, red, blue
+  Tags: game, retro, rainbow
+  Settings: Falling speed (rows a second); How well it plays; Colours; Colour (for One colour); Brightness
+  File: https://btlstudios.org/patterns/library/btl-tetris.btlfx
+
+Dial Comet (dial-comet)
+  https://btlstudios.org/patterns/#/p/dial-comet
+  Looks like: One small bright dot with a short tail slides along a dark strip wherever you push it, and coasts to a stop.
+  About: A comet you steer: turn the dial to push it along the strip and it glides on, slowing down by itself. The second dial changes its colour, and pressing it drops a spark. A starting point for making your own played patterns.
+  Measured: a few lights, pulses, changes colour, blue, cyan, you play it with dials
+  Tags: game, calm
+  Settings: Push per click; Glide; Tail
+  File: https://btlstudios.org/patterns/library/dial-comet.btlfx
+
+Police Lights (police-lights)
+  https://btlstudios.org/patterns/#/p/police-lights
+  Looks like: The strip is split in two halves, red and blue, that take turns flashing on and off.
+  About: Emergency lights in the colours of the country you pick: the two halves of the strip take turns flashing. The pace starts gentle; turned up it flashes fast, so mind anyone who is sensitive to flashing lights.
+  Measured: fast, pulses, red, blue
+  Tags: party, fast
+  Settings: Country; Rounds a minute; Double flash; Soft edges
+  File: https://btlstudios.org/patterns/library/police-lights.btlfx
+
+TOYS (games and moving lights played with the BTL Macropad's dials)
+
+Ball (ball)
+  https://btlstudios.org/patterns/#/t/ball
+  Looks like: One coloured dot flies along a dark strip, slows down and bounces off the ends.
+  How it plays: Flick the dial: it flies, slows and bounces off the ends
+
+Follow (follow)
+  https://btlstudios.org/patterns/#/t/follow
+  Looks like: One dot of light moves along the strip exactly as the dial turns.
+  How it plays: The light tracks the dial exactly
+
+Paint (paint)
+  https://btlstudios.org/patterns/#/t/paint
+  Looks like: A moving dot paints a rainbow line behind it that stays lit.
+  How it plays: Leaves a rainbow trail that stays
+
+Fireworks (fireworks)
+  https://btlstudios.org/patterns/#/t/fireworks
+  Looks like: A spark shoots along the strip and bursts into a spray of coloured sparks that fall and fade.
+  How it plays: Flick to launch (harder = higher), turn to steer, it bursts into sparks
+
+Swing (swing)
+  https://btlstudios.org/patterns/#/t/swing
+  Looks like: A light hangs in the middle and swings back and forth, higher each time you pump it.
+  How it plays: Hangs in the middle; turn in rhythm to pump it higher
+
+Spring (spring)
+  https://btlstudios.org/patterns/#/t/spring
+  Looks like: A band of light stretches out from the middle, then snaps back and wobbles to a stop.
+  How it plays: Turn to stretch the band; stop and it snaps back and wobbles
+
+Bounce (bounce)
+  https://btlstudios.org/patterns/#/t/bounce
+  Looks like: A ball of light is thrown up from one end, falls back and bounces, lower each time.
+  How it plays: LED 0 is the floor: turn one way to throw the ball up, the other way to slam it down so it bounces higher
+
+Campfire (campfire)
+  https://btlstudios.org/patterns/#/t/campfire
+  Looks like: Flickering orange and red flames at one end that grow taller when stoked and die down when left.
+  How it plays: Turn to stoke the fire; it dies down if you stop
+
+Rain and wind (rain)
+  https://btlstudios.org/patterns/#/t/rain
+  Looks like: Small blue-white drops twinkle on and off across the strip and drift sideways with the wind.
+  How it plays: Drops twinkle; the dial blows the wind
+
+Swarm (swarm)
+  https://btlstudios.org/patterns/#/t/swarm
+  Looks like: A handful of small glowing dots chase a point along the strip and cluster around it, like fireflies.
+  How it plays: Fireflies chase the dial position
+
+Rain vs Fire (rain-vs-fire)
+  https://btlstudios.org/patterns/#/t/rain-vs-fire
+  Looks like: Blue fills the strip from one end and red from the other; where they meet there are bursts of light.
+  How it plays: Blue from one end, red from the other; the dial moves where they clash, with bigger explosions near the ends
+
+Draw & erase (draw-erase)
+  https://btlstudios.org/patterns/#/t/draw-erase
+  Looks like: A dot draws a rainbow line as it moves, and rubs it out again when it goes back over it.
+  How it plays: Turn to draw a rainbow trail; go back over it and it erases from the tip
+
+Laser pointer (laser)
+  https://btlstudios.org/patterns/#/t/laser
+  Looks like: One single red dot, with no tail, that darts along a dark strip.
+  How it plays: One red LED, no trail: flick to make it dart, creep it with the second dial (cats chase it)
+
+Pac-Man (pacman)
+  https://btlstudios.org/patterns/#/t/pacman
+  Looks like: A yellow dot runs along the strip eating a row of small dots, with four coloured ghosts following in a line behind it.
+  How it plays: Plays by itself, modelled on the WLED effect: Pac-Man runs up the strip eating dots with four ghosts in a tight row behind him; a power dot turns them blue and he chases them back to the start. The toy dial speeds him up one way (up to a third faster, enough to catch one or two; everything pauses for a second and the eaten ghost runs home as a pair of eyes) and gently slows him down the other way (keep at it and the ghosts catch him and the game restarts). The second dial hurries the ghosts
+
+Beams (beams)
+  https://btlstudios.org/patterns/#/t/beams
+  Looks like: Long beams of light in different colours cross the strip from both ends and blend into new colours where they overlap.
+  How it plays: Plays by itself: beams in random colours, lengths and speeds cross the strip from both ends. Where two overlap they blend into a new colour (never white), and some of them slow down while passing through each other. The toy dial sets their speed, the second dial how many
+
+Fusion (fusion)
+  https://btlstudios.org/patterns/#/t/fusion
+  Looks like: Big balls of colour bounce off each other, blend colours with every bump, merge, and sometimes shatter into sparks.
+  How it plays: Plays by itself until you join in: big balls bounce and blend colour with every bump (sparks show the colour they are heading for); two close enough in colour merge, and a ball that grows to five turns unstable: it only bounces from then on, and shatters at once or after one or two more hits. Turn the toy dial to take over a ball (white core) and ram the others to absorb them. The second dial sets how fast the rest drift
+
+Pinball (pinball)
+  https://btlstudios.org/patterns/#/t/pinball
+  Looks like: Balls of light are knocked back and forth between a white paddle at each end, mixing colours and sometimes exploding into white.
+  How it plays: Each dial is a paddle (white, red edges) at one end. Knock the balls about. Force a paddle back into its corner to wind up the plunger, then turn it back out to fire: the ball it launches goes hot and flies through the others, mixing colours; if it reaches the far paddle still hot, a new ball pops out. Pack all the balls into one block and it explodes into white light and specks of colour that dissolve
+
+Pong (pong)
+  https://btlstudios.org/patterns/#/t/pong
+  Looks like: One ball bounces between a paddle at each end of the strip, like the video game.
+  How it plays: A bouncy ball between a paddle at each end. Flick your dial out to swing as the ball arrives: the harder the swing the faster it flies back, and it slows as it rolls. Ball too fast? Turn your dial back into your own wall twice to fire an ice shard: if it meets the ball, the ball slows right down and stays pale blue and slow for a few seconds (then it recharges). Miss and the other side scores; first to 5. The computer plays the far end until someone turns the second dial
+
+Music (music)
+  https://btlstudios.org/patterns/#/t/music
+  Looks like: A soft glow of one colour with separate flashes of light for bass hits, claps and hi-hats, moving with the music.
+  How it plays: Follows what a computer is playing, using the BTL Music app on the same Wi-Fi. Bass hits, claps, hi-hats, soft notes and chord changes each get their own light, over a glow in the chord's colour. Calm by design: no white flashes, everything fades in and out, each kind of event at most about three times a second. The toy dial sets how big the hits are, the second dial the glow
+
+Music bars (music-bars)
+  https://btlstudios.org/patterns/#/t/music-bars
+  Looks like: The strip is split into sections, each a level bar that jumps with one part of the music, with a marker that sinks slowly.
+  How it plays: The BTL Music app again, as level bars: the strip is split into sections with dark gaps, one bar per pitch range from bass to treble, each with a peak marker that sinks slowly. The toy dial sets how tall the bars reach, the second dial how many bars (2 to 8)
+
+Matrix (matrix)
+  https://btlstudios.org/patterns/#/t/matrix
+  Looks like: Pale green dots fall along the strip leaving fading green trails that flicker, like the falling code in The Matrix.
+  How it plays: Plays by itself: green code rain. Pale-green heads fall along the strip leaving green trails that fade and flicker. The toy dial sets the speed, the second dial how many drops; click the second dial and it sets the trail length instead
+
+LED finder (led-finder)
+  https://btlstudios.org/patterns/#/t/led-finder
+  Looks like: One bright white light on a dark strip that steps along one light at a time, with a faint mark every 50.
+  How it plays: For setting up: one bright LED that the toy dial moves one LED a click (the second dial ten; click it for a red light instead of white), with a faint mark every 50 LEDs. The settings page shows its number, with buttons that fill it in as where the toy starts or ends, or where the strip turns a corner
+
+Colour drop (colour-drop)
+  https://btlstudios.org/patterns/#/t/colour-drop
+  Looks like: Coloured bars fall one at a time onto a stack; a bar that lands on the same colour makes both vanish.
+  How it plays: Bars of random lengths fall onto a stack. Turn to change the falling bar's colour: land it on the same colour and both pop. The second dial drops it faster
