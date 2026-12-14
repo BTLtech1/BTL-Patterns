@@ -34,6 +34,8 @@ main{padding-top:26px;padding-bottom:40px;min-height:70vh}
 .intro p{margin:0;max-width:62ch}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0 18px}
 .bar label{display:flex;gap:6px;align-items:center;color:var(--mute);font-size:14px}
+/* the search box takes the room that is left, or its own full row when it wraps: its hint is a whole phrase */
+.bar input[type=search]{flex:1 1 300px;min-width:260px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1px solid var(--line);background:none;border-radius:999px;padding:5px 12px;font-size:14px;color:var(--mute)}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
