@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.16.0";
+  const APP_VERSION = "0.17.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -96,22 +96,51 @@
     if (bass > a.avg * 1.35 && bass > 0.25 && t - a.beatT > 0.25) { beat = 1; a.beatT = t; }
     return { beat, bass, mid, high, level: Math.min(1, (bass + mid + high) / 2) };
   }
+  // "pc" = whatever the computer is playing, through the browser's "share" box (a tab's sound, or the whole
+  // computer's on Windows). Desktop Chrome and Edge can do it; phones, Safari and Firefox can't share sound.
+  const PC_AUDIO = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) && !/Android|iPhone|iPad|Firefox/i.test(navigator.userAgent);
+  function stopListening() {
+    if (audioSrc.stream) audioSrc.stream.getTracks().forEach(t => t.stop());
+    if (audioSrc.ctx) audioSrc.ctx.close().catch(() => {});
+    audioSrc.stream = audioSrc.ctx = audioSrc.an = null; audioSrc.live = "";
+  }
   async function setAudioMode(mode) {
-    if (mode === "mic" && !audioSrc.an) {
+    const live = mode === "mic" || mode === "pc";
+    if (!live) stopListening();                       // back to the pretend beat or off: stop hearing anything
+    else if (audioSrc.live !== mode) {
+      stopListening();
       try {
-        audioSrc.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } });
+        let stream;
+        if (mode === "mic") stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } });
+        else {
+          // the browser only shares sound together with a picture; the picture is dropped straight away
+          stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+          if (!stream.getAudioTracks().length) { stream.getTracks().forEach(t => t.stop()); throw new Error("no sound came with it. Pick a tab or the whole screen and switch on \"Also share audio\""); }
+          stream.getVideoTracks().forEach(t => t.stop());
+          stream.getAudioTracks()[0].addEventListener("ended", () => {       // "Stop sharing" in the browser
+            if (audioSrc.live !== "pc") return;
+            stopListening(); audioSrc.mode = "demo"; toast("Computer audio stopped. Back to the pretend beat.");
+            document.querySelectorAll("select[data-sound]").forEach(x => { x.value = "demo"; });
+          });
+        }
+        audioSrc.stream = stream;
         audioSrc.ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const s = audioSrc.ctx.createMediaStreamSource(audioSrc.stream);
+        const s = audioSrc.ctx.createMediaStreamSource(stream);
         audioSrc.an = audioSrc.ctx.createAnalyser(); audioSrc.an.fftSize = 1024; audioSrc.an.smoothingTimeConstant = 0.6;
         audioSrc.bins = new Uint8Array(audioSrc.an.frequencyBinCount);
         s.connect(audioSrc.an);
-        log("info", "Microphone on", { rate: audioSrc.ctx.sampleRate });
-      } catch (e) { log("warn", "Microphone not available: " + e.message); toast("Couldn't use the microphone: " + e.message); mode = "demo"; }
+        audioSrc.live = mode;
+        log("info", mode === "mic" ? "Microphone on" : "Computer audio on", { rate: audioSrc.ctx.sampleRate });
+      } catch (e) {
+        stopListening();
+        log("warn", (mode === "mic" ? "Microphone" : "Computer audio") + " not available: " + e.message);
+        toast((mode === "mic" ? "Couldn't use the microphone: " : "Couldn't use the computer's audio: ") + e.message); mode = "demo";
+      }
     }
     audioSrc.mode = mode;
     return mode;
   }
-  const getAudio = t => audioSrc.mode === "mic" ? micAudio(t) : audioSrc.mode === "off" ? { beat: 0, bass: 0, mid: 0, high: 0, level: 0 } : demoAudio(t);
+  const getAudio = t => audioSrc.mode === "mic" || audioSrc.mode === "pc" ? micAudio(t) : audioSrc.mode === "off" ? { beat: 0, bass: 0, mid: 0, high: 0, level: 0 } : demoAudio(t);
 
   // ------------------------------------------------------------------ players and the frame loop
   const players = new Set();
@@ -494,8 +523,8 @@
       const nameLink = h("a", { class: "heroname" });
       const desc = h("p", { class: "muted herodesc" });
       const count = h("span", { class: "muted herocount" });
-      const sound = h("select", { "aria-label": "Sound", onchange: async e => { e.target.value = await setAudioMode(e.target.value); } },
-        h("option", { value: "demo" }, "Pretend beat"), h("option", { value: "mic" }, "Microphone"));
+      const sound = h("select", { "aria-label": "Sound", "data-sound": "1", onchange: async e => { e.target.value = await setAudioMode(e.target.value); } },
+        h("option", { value: "demo" }, "Pretend beat"), h("option", { value: "mic" }, "Microphone"), PC_AUDIO ? h("option", { value: "pc" }, "Computer audio") : null);
       const soundRow = h("label", { class: "herosound" }, h("span", {}, "Sound"), sound);
       const tabBtn = (key, label) => h("button", { class: "herotab", type: "button", role: "tab", "aria-selected": key === tab ? "true" : "false", onclick: () => { tab = key; k = 0; paint(); } }, label);
       const tabs = h("div", { class: "herotabs", role: "tablist" });
@@ -515,7 +544,7 @@
       const paint = () => {
         put(tabs, tabBtn("featured", picks.length ? "BTL's picks" : "Featured"), lists.music.length ? tabBtn("music", "♫ Moves to music") : null);
         soundRow.hidden = tab !== "music";
-        if (tab === "music") sound.value = audioSrc.mode === "mic" ? "mic" : "demo";
+        if (tab === "music") sound.value = audioSrc.mode === "mic" || audioSrc.mode === "pc" ? audioSrc.mode : "demo";
         show();
       };
       const step = d => { const n = lists[tab].length; k = (k + d + n) % n; show(); };
@@ -700,8 +729,8 @@
       sel("Cover", "diffuser", [["bare", "Bare"], ["frosted", "Frosted"], ["channel", "Channel"]], () => player.view.setDiffuser(prefs.diffuser)),
       h("label", { class: "muted", style: "display:flex;gap:6px;align-items:center;font-size:14px" }, "Preview reflections/haze", hazeSlider()),
       meta.audio ? h("label", { class: "muted", style: "display:flex;gap:6px;align-items:center;font-size:14px" }, "Sound",
-        h("select", { onchange: async e => { e.target.value = await setAudioMode(e.target.value); } },
-          [["demo", "Demo beat"], ["mic", "Microphone"], ["off", "Off"]].map(([v, l]) => h("option", { value: v, selected: audioSrc.mode === v }, l)))) : null);
+        h("select", { "data-sound": "1", onchange: async e => { e.target.value = await setAudioMode(e.target.value); } },
+          [["demo", "Demo beat"], ["mic", "Microphone"], PC_AUDIO ? ["pc", "Computer audio"] : null, ["off", "Off"]].filter(Boolean).map(([v, l]) => h("option", { value: v, selected: audioSrc.mode === v }, l)))) : null);
     const stats = h("div", { class: "stats" },
       h("div", { class: "stat" }, sAmps, h("span", {}, "power now")),
       h("div", { class: "stat" }, sPeak, h("span", {}, "recent peak")),
@@ -710,6 +739,7 @@
     // Plain-words note on what the page can and can't hear, next to the Sound picker
     const soundNote = meta.audio ? h("p", { class: "soundnote" },
       "About the sound: \"Demo beat\" is a pretend beat so you can see it move. \"Microphone\" hears whatever's playing in your room. ",
+      PC_AUDIO ? "\"Computer audio\" follows what this computer is playing: the browser asks what to share, so pick a tab or the whole screen and switch on \"Also share audio\". " : "",
       "This page only listens after you say yes, and only while it's open. ",
       "If you want your lights to follow everything your computer plays, even in the background, use the BTL Music app.") : null;
     // A played pattern (it reads the dials) gets dials to turn under the preview.
@@ -1216,7 +1246,7 @@
         li(h("b", {}, "Power estimate. "), "The test also estimates amps at full brightness, so you can size your power supply. Set WLED's Maximum PSU Current to match your supply."),
         li(h("b", {}, "Reviewed library. "), "Patterns in the library were read by BTL and passed the same checks in the build.")),
       h("h2", { style: "margin-top:24px" }, "Music patterns"),
-      h("p", {}, "Patterns marked ♫ move to music. On this page they can use a pretend beat, or your microphone to hear the room. The page only listens after you allow it, and only while the page is open. Nothing you play is recorded or sent anywhere."),
+      h("p", {}, "Patterns marked ♫ move to music. On this page they can use a pretend beat, your microphone to hear the room, or (in Chrome or Edge on a computer) the sound the computer is playing. The page only listens after you allow it, and only while the page is open. Nothing you play is recorded or sent anywhere."),
       h("p", {}, "This page can't quietly listen to everything your computer plays (like the Spotify app or a game) or keep going in the background. That's what the BTL Music app is for."),
       h("h2", { style: "margin-top:24px" }, "Sharing a pattern"),
       h("ol", {},
