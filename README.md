@@ -18,7 +18,9 @@ Light patterns for WLED LED strips. Preview them on a virtual strip, check they'
 
 Every pattern runs in a sandbox: it can't reach the internet, store anything or freeze the page. That part is a rule.
 
-Each pattern is also checked for flashing, power use and speed. Flashing is a guideline: 3 flashes a second or fewer, with extra care for deep red, because fast flashing can trigger seizures. Patterns that flash faster are allowed, but they're marked **⚠ Flashing** and never start until you press Play. The same check runs on every pattern in this repo and on every submission.
+Each pattern is also checked for flashing. That's a guideline: 3 flashes a second or fewer, with extra care for deep red, because fast flashing can trigger seizures in people with photosensitive epilepsy. Patterns that flash faster are allowed, but they're marked **⚠ Flashing** and never start until you press Play. The same check runs on every pattern in this repo and on every submission.
+
+The check also estimates how much power a pattern draws and how heavy it is to run. Those are for planning (sizing a power supply, picking a board), not safety.
 
 ## Play on your lights
 

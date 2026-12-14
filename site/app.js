@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.20.0";
+  const APP_VERSION = "0.21.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -112,6 +112,9 @@
     toyHeard = a; toyHeardAt = now;
     return a;
   }
+  // Where the BTL Music app lives (a Windows app that makes the lights follow whatever the computer plays)
+  const MUSIC_APP = "https://btltech1.github.io/btl-macropad/#music";
+  const musicApp = () => h("a", { href: MUSIC_APP, target: "_blank", rel: "noopener" }, "BTL Music app");
   // "pc" = whatever the computer is playing, through the browser's "share" box (a tab's sound, or the whole
   // computer's on Windows). Desktop Chrome and Edge can do it; phones, Safari and Firefox can't share sound.
   const PC_AUDIO = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) && !/Android|iPhone|iPad|Firefox/i.test(navigator.userAgent);
@@ -853,7 +856,7 @@
       "About the sound: \"Demo beat\" is a pretend beat so you can see it move. \"Microphone\" hears whatever's playing in your room. ",
       PC_AUDIO ? "\"Computer audio\" follows what this computer is playing: the browser asks what to share, so pick a tab or the whole screen and switch on \"Also share audio\". " : "",
       "This page only listens after you say yes, and only while it's open. ",
-      "If you want your lights to follow everything your computer plays, even in the background, use the BTL Music app.") : null;
+      "If you want your lights to follow everything your computer plays, even in the background, use the ", musicApp(), ".") : null;
     // A played pattern (it reads the dials) gets dials to turn under the preview.
     const dials = BT.dialUse(opts.text);
     const usesTap = dials.dial2 && /\bdial2\s*\.\s*tap\b/.test(opts.text);
@@ -888,21 +891,24 @@
     const resetBtn = (meta.params || []).length ? h("button", { class: "link", type: "button", onclick: () => { params = BT.defaultParams(meta); reload(); paramBox.querySelectorAll("input,select").forEach(inp => { const k = inp.id.slice(2); if (inp.type === "checkbox") inp.checked = !!params[k]; else if (inp.tagName === "SELECT") inp.value = params[k]; else { inp.value = params[k]; inp.dispatchEvent(new Event("input")); } }); } }, "Reset to defaults") : null;
 
     // safety report (full check: 300 LEDs, 20 seconds)
-    const report = h("div", { class: "report" }, h("div", { class: "head" }, h("span", { class: "dot wait" }), "Checking safety…"));
+    const report = h("div", { class: "report" }, h("div", { class: "head" }, h("span", { class: "dot wait" }), "Checking…"));
     const fullCheck = Host.checkText(opts.text, { N: 300, seconds: 20 }).then(r => {
       log(r.ok ? "info" : "warn", "Full check " + meta.id + ": " + (r.ok ? "passed" : "failed"), { errors: r.errors, warnings: r.warnings, stats: r.stats });
       const st = r.stats;
       put(report, 
         h("div", { class: "head" }, h("span", { class: "dot " + (r.ok ? (r.flashing ? "bad" : r.warnings.length || (r.cautions || []).length ? "warn" : "ok") : "bad") }),
-          !r.ok ? "Didn't pass the checks" : r.flashing ? "Contains flashing" : (r.cautions || []).length ? "Passed, with a safety note" : "Passed the safety checks"),
+          !r.ok ? "Didn't pass the checks" : r.flashing ? "Contains flashing" : (r.cautions || []).length ? "Passed, with a note" : "Passed the checks"),
         st ? h("ul", {},
           h("li", {}, r.flashing ? "Flashing: " : "No strobing: ", "at most " + st.flashPerSec.toFixed(1) + " flashes a second (guideline: 3 or fewer)"),
-          h("li", {}, "Power at full brightness on 300 LEDs: about " + fmtA(st.ampsAvg) + " average, " + fmtA(st.ampsPeak) + " peak (" + Math.round(st.ampsAvg * 5) + " W average at 5 V)"),
-          h("li", {}, "Speed: " + st.msAvg.toFixed(2) + " ms a frame (" + (st.msAvg < 2 ? "light" : st.msAvg < 8 ? "fine" : "heavy") + ")")) : null,
+        ) : null,
         r.errors.length ? h("ul", { class: "errors" }, r.errors.map(e => h("li", {}, e))) : null,
         (r.cautions || []).length ? h("ul", { class: "cautions" }, r.cautions.map(w => h("li", {}, w))) : null,
         r.warnings.length ? h("ul", {}, r.warnings.map(w => h("li", { style: "color:var(--warn)" }, w))) : null,
-        h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Estimates assume a 5 V WS2812-type strip at 60 mA per LED full white. WLED's brightness limiter keeps the real draw under what you set."));
+        // what the pattern needs: for planning, nothing to do with whether it's safe to watch
+        st ? h("div", { class: "needs" }, h("b", {}, "What it needs"), h("ul", {},
+          h("li", {}, "Power at full brightness on 300 LEDs: about " + fmtA(st.ampsAvg) + " average, " + fmtA(st.ampsPeak) + " peak (" + Math.round(st.ampsAvg * 5) + " W average at 5 V)"),
+          h("li", {}, "Speed: " + st.msAvg.toFixed(2) + " ms a frame (" + (st.msAvg < 2 ? "light" : st.msAvg < 8 ? "fine" : "heavy") + ")")),
+          h("p", { class: "muted", style: "font-size:13px;margin:4px 0 0" }, "The power figure is an estimate for sizing a supply. It assumes a 5 V WS2812-type strip at 60 mA per LED full white. WLED's brightness limiter keeps the real draw under what you set.")) : null);
       return r;
     }).catch(e => { put(report, h("div", { class: "head" }, h("span", { class: "dot bad" }), "Check failed: " + e.message)); return { ok: false, errors: [e.message] }; });
 
@@ -912,7 +918,7 @@
         const code = await BT.encodeShare(opts.text);
         const url = location.href.split("#")[0] + "#/s/" + code;
         await copyText(url);
-        toast("Link copied. Anyone who opens it sees the pattern and its safety check.");
+        toast("Link copied. Anyone who opens it sees the pattern and its checks.");
         log("info", "Share link made", { chars: url.length });
       } catch (e) { toast("Couldn't make a link: " + e.message); }
     } }, "Copy share link");
@@ -942,7 +948,7 @@
         if (BT.badWords(name) || BT.badWords(author) || BT.badWords(description)) throw new Error("The name, author or description uses a word that isn't allowed. Please pick a different one.");
         if (!okIn.checked) throw new Error("Tick the box to confirm you can share it.");
         const r = await fullCheck;
-        if (!r.ok) throw new Error("Fix what the check found first (see Safety).");
+        if (!r.ok) throw new Error("Fix what the check found first (see Checks).");
         const ed = editing && opts.origin === "editor" ? editing : null;
         const text = BT.setMeta(opts.text, { name, author: author || null, id: ed ? ed.id : BT.slugify(name), description, tags: [...picked] });
         const p = BT.parse(text);
@@ -1055,7 +1061,7 @@
           h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Save to my pad keeps it on your BTL Macropad, so the pad plays it by itself with no page open. No internet where the pad is? Take the ", boardDl, " and load it on the pad's page. Send to my WLED light adds it to a WLED light that runs the ", h("a", { href: "https://btltech1.github.io/BTL-Patterns/", target: "_blank", rel: "noopener" }, "BTL build of WLED"), ", where it joins the light's own effects."),
         sendBox),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
-      h("div", { class: "panel" }, h("h2", {}, "Safety"), report),
+      h("div", { class: "panel" }, h("h2", {}, "Checks"), report),
       h("div", { class: "panel" }, h("details", {}, h("summary", {}, "Show the code"), h("pre", { class: "code" }, opts.text))));
 
     const root = h("div", {}, errBox, h("div", { class: "detail" }, stage, side));
@@ -1193,7 +1199,7 @@
           h("div", { class: "muted", style: "font-size:14px" }, TOY_KIND[t.kind] || ""),
           h("p", {}, t.how),
           t.extra ? h("p", { class: "muted" }, (t.why ? t.why + ", so it" : "It") + " is left off the pad's dial. Start it with Play on my lights, or put it on a key.") : null,
-          t.kind === "music" ? h("p", { class: "muted" }, "Here it dances to a made-up beat, or to real sound: pick Microphone", PC_AUDIO ? " or Computer audio" : "", " under Sound. On your lights it follows what your computer plays, through the BTL Music app.") : null,
+          t.kind === "music" ? h("p", { class: "muted" }, "Here it dances to a made-up beat, or to real sound: pick Microphone", PC_AUDIO ? " or Computer audio" : "", " under Sound. On your lights it follows what your computer plays, through the ", musicApp(), ".") : null,
           h("div", { class: "actions" }, lightsBtn),
           h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Play on my lights opens your pad's page and starts this toy there. On the pad it runs by itself, with your real dials, no browser needed.")))));
     document.title = t.name + " · BTL toys";
@@ -1242,7 +1248,7 @@
       if (r.flashing) v.askFirst(); else v.startPlaying();
     } else {
       banner.className = "banner bad";
-      put(banner, h("b", {}, "This pattern didn't pass the checks, so it isn't playing. "), "See Safety below for why.");
+      put(banner, h("b", {}, "This pattern didn't pass the checks, so it isn't playing. "), "See Checks below for why.");
     }
     document.title = p.meta.name + " (shared) · BTL Patterns";
   }
@@ -1325,7 +1331,7 @@
       if (r.ok && r.flashing) v.askFirst();
       else if (r.ok) v.startPlaying();
       else {
-        v.root.prepend(h("div", { class: "banner bad" }, h("b", {}, "Didn't pass. "), "See the safety box for why. ",
+        v.root.prepend(h("div", { class: "banner bad" }, h("b", {}, "Didn't pass. "), "See the Checks box for why. ",
           h("button", { class: "btn", type: "button", onclick: (e) => { e.target.closest(".banner").remove(); v.startPlaying(); } }, "Preview anyway")));
       }
     }
@@ -1361,29 +1367,38 @@
     const li = (...k) => h("li", {}, ...k);
     put(app, h("div", { class: "prose" },
       h("h1", {}, "How BTL Patterns works"),
-      h("p", {}, "A pattern is one small text file (", h("code", {}, ".btlfx"), "): a few lines of settings at the top, then the code that colours each LED. You can share the file, or a link that carries the whole pattern inside it. Nothing is uploaded when you make a link."),
+      h("p", {}, "A pattern is one small text file (", h("code", {}, ".btlfx"), "): a few lines of settings at the top, then the code that colours each LED. This site plays it live so you can see it before it goes anywhere near your lights. You can share the file, or a link that carries the whole pattern inside it. Nothing is uploaded when you make a link."),
+      h("h2", { style: "margin-top:24px" }, "Finding one"),
+      h("p", {}, "Type what you want to see in the search box, in everyday words: \"a slow blue wave\", \"sparkles on a dark strip\". The closest patterns and toys come first. Each card plays the real pattern, and its settings can be changed on its page."),
+      h("h2", { style: "margin-top:24px" }, "Playing a pattern on your lights"),
+      h("p", {}, "A website can't reach the lights on your home network by itself, so there are three ways to get a pattern onto them:"),
+      h("ul", {},
+        li(h("b", {}, "Send to my WLED light. "), "For a light running the ", h("a", { href: "https://btltech1.github.io/BTL-Patterns/", target: "_blank", rel: "noopener" }, "BTL build of WLED"), ". The pattern is added to the light and shows up among its own effects. It keeps playing with no page open."),
+        li(h("b", {}, "Save to my pad. "), "For a ", h("a", { href: "https://github.com/BTLtech1/btl-macropad", target: "_blank", rel: "noopener" }, "BTL Macropad"), ". The pad keeps the pattern and plays it on your lights by itself."),
+        li(h("b", {}, "Play on my lights. "), "The pad's own page opens and plays the pattern, sending the colours to your lights. Keep that page open while it plays. This is the way for patterns you play with the dials.")),
+      h("p", {}, "Light toys are different: they're built into the pad, so Play on my lights just starts them there."),
+      h("h2", { style: "margin-top:24px" }, "Music patterns"),
+      h("p", {}, "Patterns marked ♫ move to music. On this page they can use a pretend beat, your microphone to hear the room, or (in Chrome or Edge on a computer) the sound the computer is playing. The page only listens after you allow it, and only while the page is open. Nothing you play is recorded or sent anywhere."),
+      h("p", {}, "This page can't quietly listen to everything your computer plays (like the Spotify app or a game) or keep going in the background. That's what the ", musicApp(), " is for (Windows)."),
+      h("h2", { style: "margin-top:24px" }, "Sharing a pattern"),
+      h("ol", {},
+        li("Open it (from ", h("a", { href: "#/" }, "the library"), " or ", h("a", { href: "#/make" }, "Make or check"), ") and press ", h("b", {}, "Copy share link"), " or ", h("b", {}, "Download file"), "."),
+        li("Whoever opens the link sees the preview and its checks, marked as not reviewed."),
+        li("To get it into the library, press ", h("b", {}, "Send to BTL for the library"), " on the pattern's page. Give it a name and, if you like, your name. It goes to BTL for review, without an account where this site has that set up, or as a ", h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/issues", target: "_blank", rel: "noopener" }, "GitHub issue"), ". ",
+          h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/blob/main/CONTRIBUTING.md", target: "_blank", rel: "noopener" }, "What makes a good submission"), "."),
+      ),
+      h("h2", { style: "margin-top:24px" }, "How much power a pattern needs"),
+      h("p", {}, "Each pattern's page shows roughly how many amps it draws at full brightness, so you can size your power supply. It's an estimate for planning, not a safety check. Set WLED's Maximum PSU Current to match your supply and WLED keeps the real draw under it."),
+      h("h2", { style: "margin-top:24px" }, "Coming next"),
+      h("ul", {},
+        li("Play patterns on your lights from the ", musicApp(), " on a computer, in the background."),
+        li("Preview on a photo of your room.")),
       h("h2", { style: "margin-top:24px" }, "Why it's safe to try patterns from strangers"),
       h("ul", {},
         li(h("b", {}, "Sealed off. "), "A pattern runs in its own background worker with the internet, storage and the page removed, and this page only allows connections back to itself. A pattern gets numbers in and hands colours back. That's all it can do."),
         li(h("b", {}, "Can't freeze anything. "), "If a pattern takes more than half a second on a frame, it's stopped."),
-        li(h("b", {}, "Checked for flashing. "), "Each pattern gets a 20 second test run. The guideline is 3 flashes a second or fewer, over the whole strip or any quarter of it, with a stricter eye on deep red, because fast flashing can trigger seizures. Patterns that flash more are allowed, but they're marked ⚠ Flashing and never start until you press Play. Sudden snaps between bright and dark get a note too, since fades are easier on the eyes."),
-        li(h("b", {}, "Power estimate. "), "The test also estimates amps at full brightness, so you can size your power supply. Set WLED's Maximum PSU Current to match your supply."),
+        li(h("b", {}, "Checked for flashing. "), "Each pattern gets a 20 second test run. The guideline is 3 flashes a second or fewer, over the whole strip or any quarter of it, with a stricter eye on deep red, because fast flashing can trigger seizures in people with photosensitive epilepsy. Patterns that flash more are allowed, but they're marked ⚠ Flashing and never start until you press Play. Sudden snaps between bright and dark get a note too, since fades are easier on the eyes."),
         li(h("b", {}, "Reviewed library. "), "Patterns in the library were read by BTL and passed the same checks in the build.")),
-      h("h2", { style: "margin-top:24px" }, "Music patterns"),
-      h("p", {}, "Patterns marked ♫ move to music. On this page they can use a pretend beat, your microphone to hear the room, or (in Chrome or Edge on a computer) the sound the computer is playing. The page only listens after you allow it, and only while the page is open. Nothing you play is recorded or sent anywhere."),
-      h("p", {}, "This page can't quietly listen to everything your computer plays (like the Spotify app or a game) or keep going in the background. That's what the BTL Music app is for."),
-      h("h2", { style: "margin-top:24px" }, "Sharing a pattern"),
-      h("ol", {},
-        li("Open it (from the library or ", h("a", { href: "#/make" }, "Make or check"), ") and press ", h("b", {}, "Copy share link"), " or ", h("b", {}, "Download file"), "."),
-        li("Whoever opens the link sees the preview and its safety check, marked as not reviewed."),
-        li("To get it into the library, press ", h("b", {}, "Send to BTL for the library"), ". Give it a name and, if you like, your name. It goes to BTL for review, without an account where this site has that set up, or as a GitHub issue."),
-      ),
-      h("h2", { style: "margin-top:24px" }, "Playing a pattern on your lights"),
-      h("p", {}, "A website can't reach the lights on your home network, so patterns reach your lights through a ", h("a", { href: "https://github.com/BTLtech1/btl-macropad", target: "_blank", rel: "noopener" }, "BTL Macropad"), ". Press ", h("b", {}, "Play on my lights"), " and enter your pad's address once: the pad's own page opens and plays it. The pattern still runs sealed off, in that page; the pad only receives the colours and passes them to your WLED lights. Keep that page open while it plays. Light toys are different: they run on the pad itself, so Play on my lights just starts them there."),
-      h("h2", { style: "margin-top:24px" }, "Coming next"),
-      h("ul", {},
-        li("Play patterns on your lights from the BTL Music app on a computer, in the background."),
-        li("Preview on a photo of your room.")),
       h("p", { class: "muted" }, "Format and helper list: ", h("a", { href: "https://github.com/BTLtech1/BTL-Patterns/blob/main/docs/FORMAT.md" }, "README on GitHub"), ".")));
   }
 

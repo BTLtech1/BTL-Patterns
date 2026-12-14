@@ -184,3 +184,7 @@ ul.cautions li{color:var(--warn)}
 
 /* the "Preview reflections/haze" slider in the bars above the previews */
 input.haze { width: 110px; vertical-align: middle; accent-color: var(--acc); }
+
+/* in the Checks box: what a pattern needs (power, speed), set apart from the safety lines above it */
+.report .needs { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line, rgba(128,128,128,.3)); }
+.report .needs ul { margin: 4px 0 0; }
