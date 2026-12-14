@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.17.0";
+  const APP_VERSION = "0.18.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -456,6 +456,9 @@
     const MOODS = { soothing: ["calm", "relax", "night", "warm", "water", "slow"], party: ["fast", "music", "audio", "rainbow", "party", "rave", "beat"] };
     const inMood = (i, m) => (i.meta.tags || []).some(t => MOODS[m].includes(t));
     let filter = "all", q = "", sort = prefs.sort || "newest";
+    // The pad's light toys play here too: a tab in the showcase and a chip in the list. They load after the
+    // patterns, and if they can't load the page simply has no Toys tab or chip.
+    let toyList = [];
     const grid = h("div", { class: "grid" });
     const shapeSel = h("select", { "aria-label": "Preview shape", onchange: e => { prefs.shape = e.target.value; savePrefs(); render(); } },
       ["strip", "ring", "shelves", "matrix"].map(s => h("option", { value: s, selected: prefs.shape === s }, { strip: "Straight strip", ring: "Ring", shelves: "3 shelves", matrix: "Matrix" }[s])));
@@ -471,7 +474,7 @@
       const chip = (key, label) => h("button", { class: "chip" + (key === "new" ? " hot" : ""), type: "button", "aria-pressed": filter === key ? "true" : "false", onclick: () => { filter = key; paintChips(); render(); } }, label);
       const crowd = [...votes.values()].some(v => v.count > 0);
       put(chips, chip("all", "All " + items.length), n ? chip("new", "What's new " + n) : null, f ? chip("favs", "★ Favourites " + f) : null,
-        items.some(i => i.pick) ? chip("picks", "BTL's picks") : null, crowd ? chip("crowd", "▲ Crowd favourites") : null, chip("mood:soothing", "Soothing"), chip("mood:party", "Party / rave"), tags.map(t => chip("tag:" + t, t)));
+        items.some(i => i.pick) ? chip("picks", "BTL's picks") : null, crowd ? chip("crowd", "▲ Crowd favourites") : null, toyList.length ? chip("toys", "Toys " + toyList.length) : null, chip("mood:soothing", "Soothing"), chip("mood:party", "Party / rave"), tags.map(t => chip("tag:" + t, t)));
       const fr = fresh();
       put(newBox, fr.length ? h("div", { class: "banner", style: "display:flex;flex-wrap:wrap;gap:10px;align-items:center" },
         h("span", { style: "flex:1;min-width:14em" }, h("b", {}, fr.length + (fr.length === 1 ? " pattern is" : " patterns are") + " new or updated since your last visit. "), "They're marked below, and count as seen once you've scrolled past them."),
@@ -516,9 +519,10 @@
       const lists = {
         featured: (picks.length >= 3 ? picks : picks.concat(calm.filter(i => !i.pick && !i.meta.audio).sort(byNew))).slice(0, 10),
         music: calm.filter(i => i.meta.audio).sort(byNew),
+        toys: [],                                    // filled in when the toys have loaded (see below)
       };
       if (!lists.featured.length) return null;
-      let tab = "featured", k = 0, pl = null, timer = null, visible = true;
+      let tab = "featured", k = 0, pl = null, timer = null, visible = true, turnNo = 0;
       const canvas = h("canvas", { role: "img", "aria-label": "Live pattern preview" });
       const nameLink = h("a", { class: "heroname" });
       const desc = h("p", { class: "muted herodesc" });
@@ -532,6 +536,18 @@
         const list = lists[tab], item = list[k % list.length];
         clearTimeout(timer);
         if (pl) { pl.stop(); pl = null; }
+        const turn = ++turnNo;
+        if (tab === "toys") {                        // a toy: the pad's own code, playing itself with pretend hands
+          nameLink.textContent = item.name; nameLink.href = "#/t/" + item.id;
+          desc.textContent = item.how || "";
+          count.textContent = (k % list.length + 1) + " of " + list.length;
+          if (prevBtn) prevBtn.disabled = nextBtn.disabled = list.length < 2;
+          if (!visible) return;
+          BTLToys.create(item.mode, 120).then(toy => { if (turn !== turnNo || !visible || !box.isConnected) return; pl = new ToyPlayer(canvas, toy, true); pl.hero = true; })
+            .catch(e => log("warn", "Showcase couldn't play the toy " + item.id + ": " + e.message));
+          if (list.length > 1) timer = setTimeout(() => { if (!box.isConnected) { if (pl) { pl.stop(); pl = null; } return; } k++; show(); }, 12000);
+          return;
+        }
         nameLink.textContent = item.meta.name; nameLink.href = "#/p/" + item.meta.id;
         desc.textContent = item.meta.description || "";
         count.textContent = (k % list.length + 1) + " of " + list.length;
@@ -542,7 +558,7 @@
         if (list.length > 1) timer = setTimeout(() => { if (!box.isConnected) { if (pl) { pl.stop(); pl = null; } return; } k++; show(); }, 10000);
       };
       const paint = () => {
-        put(tabs, tabBtn("featured", picks.length ? "BTL's picks" : "Featured"), lists.music.length ? tabBtn("music", "♫ Moves to music") : null);
+        put(tabs, tabBtn("featured", picks.length ? "BTL's picks" : "Featured"), lists.music.length ? tabBtn("music", "♫ Moves to music") : null, lists.toys.length ? tabBtn("toys", "Toys") : null);
         soundRow.hidden = tab !== "music";
         if (tab === "music") sound.value = audioSrc.mode === "mic" || audioSrc.mode === "pc" ? audioSrc.mode : "demo";
         show();
@@ -563,6 +579,7 @@
         else if (!pl) show();
       })).observe(box);
       paint();
+      box.setToys = list => { lists.toys = list; put(tabs, tabBtn("featured", picks.length ? "BTL's picks" : "Featured"), lists.music.length ? tabBtn("music", "♫ Moves to music") : null, list.length ? tabBtn("toys", "Toys") : null); };
       return box;
     })();
     put(app,
@@ -580,10 +597,27 @@
       h("p", { class: "muted mobile-dl", style: "margin-top:18px" }, h("button", { class: "link", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", items) }, "Download all " + items.length + " patterns"), " as one .zip file."));
     paintChips();
     loadVotes().then(v => { votes = v; if (v.size) { paintChips(); render(); } });
+    if (window.BTLToys) BTLToys.list().then(all => {
+      if (!grid.isConnected) return;
+      // music toys need the BTL Music app and the LED finder is a setting-up tool: neither shows anything here
+      toyList = all.filter(t => t.kind === "play" || t.kind === "auto");
+      if (hero && hero.setToys) hero.setToys(toyList.filter(t => !t.extra));
+      paintChips();
+    }).catch(e => log("warn", "The toys couldn't load for the library: " + e.message));
     function render() {
       stopAll(true);
       if (cardObserver) cardObserver.disconnect();
       put(grid);
+      if (filter === "toys") {                       // the pad's toys, with the same search box
+        put(theseBox);
+        cardObserver = new IntersectionObserver(entries => entries.forEach(en => { const c = en.target._card; if (en.isIntersecting) c.start(); else c.stop(); }), { rootMargin: "100px" });
+        const words = q.split(/\s+/).filter(Boolean);
+        const shownToys = toyList.filter(t => words.every(w => (t.name + " " + t.how + " " + (TOY_KIND[t.kind] || "")).toLowerCase().includes(w)));
+        grid.append(h("p", { class: "muted", style: "grid-column:1/-1;margin:0" }, "Games and moving lights from the ", h("a", { href: "#/toys" }, "BTL Macropad"), ". Here they play themselves; open one to play it with the dials, or send it to your lights."));
+        if (!shownToys.length) grid.append(h("p", { class: "muted" }, "Nothing matches."));
+        for (const t of shownToys) { const card = toyCard(t, true); grid.append(card); cardObserver.observe(card); }
+        return;
+      }
       const fv = favs();
       const dateOf = i => i.updated || i.added || "";
       let shown = items.filter(i => (filter === "all" || (filter === "new" && statusOf(seen, i)) || (filter === "favs" && fv.has(i.meta.id)) || (filter.startsWith("tag:") && (i.meta.tags || []).includes(filter.slice(4))) ||
@@ -1021,18 +1055,23 @@
       app.append(h("div", { class: "moretoys" }, h("h2", {}, "More toys"),
         h("p", { class: "muted" }, "These play a lot like another toy, or are a bit plain, so they're left off the pad's dial. They still work: play them here, press Play on my lights, or put one on a key.")), moreGrid);
     }
-    for (const t of toys) {
-      const canvas = h("canvas", { "aria-label": "Preview of " + t.name, role: "img" });
-      const card = h("div", { class: "card" }, h("a", { class: "cardlink", href: "#/t/" + t.id }, canvas,
-        h("div", { class: "body" }, h("div", { class: "name" }, h("span", {}, t.name)), h("div", { class: "desc" }, t.how),
-          h("div", { class: "badges" }, h("span", { class: "badge" + (t.kind === "play" ? " ok" : "") }, TOY_KIND[t.kind] || t.kind), t.extra && t.why ? h("span", { class: "badge" }, t.why) : null))));
-      let pl = null, busy = false;
-      card._card = {
-        async start() { if (pl || busy) return; busy = true; try { pl = new ToyPlayer(canvas, await BTLToys.create(t.mode, 120), true); } catch (e) { log("warn", "Toy preview failed: " + e.message); } busy = false; },
-        stop() { if (pl) { pl.stop(); pl = null; } },
-      };
-      (t.extra ? moreGrid : grid).append(card); cardObserver.observe(card);
-    }
+    for (const t of toys) { const card = toyCard(t); (t.extra ? moreGrid : grid).append(card); cardObserver.observe(card); }
+  }
+  // A toy's card: plays by itself with pretend hands while it's on screen. On the Toys page and under the
+  // library's Toys chip.
+  function toyCard(t, tagged) {
+    const canvas = h("canvas", { "aria-label": "Preview of " + t.name, role: "img" });
+    const card = h("div", { class: "card" }, h("a", { class: "cardlink", href: "#/t/" + t.id }, canvas,
+      h("div", { class: "body" }, h("div", { class: "name" }, h("span", {}, t.name), tagged ? h("span", { class: "badge", title: "A light toy from the BTL Macropad" }, "Toy") : null), h("div", { class: "desc" }, t.how),
+        h("div", { class: "badges" }, h("span", { class: "badge" + (t.kind === "play" ? " ok" : "") }, TOY_KIND[t.kind] || t.kind), t.extra && t.why ? h("span", { class: "badge" }, t.why) : null))));
+    let pl = null, busy = false, want = false;
+    card._card = {
+      async start() { want = true; if (pl || busy) return; busy = true;
+        try { const toy = await BTLToys.create(t.mode, 120); if (want) pl = new ToyPlayer(canvas, toy, true); } catch (e) { log("warn", "Toy preview failed: " + e.message); } busy = false; },
+      stop() { want = false; if (pl) { pl.stop(); pl = null; } },
+      seen() {},
+    };
+    return card;
   }
   function knob(label, onClicks) {
     const k = h("div", { class: "knob", tabindex: 0, role: "slider", "aria-label": label + ": drag round, scroll, or use the arrow keys" }, h("i"));
