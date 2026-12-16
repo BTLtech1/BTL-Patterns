@@ -18,7 +18,7 @@
 #include "btl_page.h"
 #endif
 
-#define BTL_ADDON_VERSION "0.3.7"   // keep in step with wled/VERSION
+#define BTL_ADDON_VERSION "0.3.8"   // keep in step with wled/VERSION
 #define BTL_SLOTS      8            // effects kept in WLED's list (more files than this are not listed)
 #define BTL_MAX_FILE   24576        // biggest .btlp read
 #define BTL_MAX_META   4000         // biggest header (name and settings) in a .btlp
@@ -420,6 +420,41 @@ void play(int slot) {
 BTL_FN(0) BTL_FN(1) BTL_FN(2) BTL_FN(3) BTL_FN(4) BTL_FN(5) BTL_FN(6) BTL_FN(7)
 void (*const BTL_FNS[BTL_SLOTS])() = { mode_btl_0, mode_btl_1, mode_btl_2, mode_btl_3, mode_btl_4, mode_btl_5, mode_btl_6, mode_btl_7 };
 
+#ifndef BTL_HOST_TEST
+// The BTL Macropad that drives this light, for the "BTL Macropad" button on WLED's top bar. A pad asks the light
+// for its state every few seconds (HTTP, "ESP32HTTPClient"); the spotter below notes who asks, loop() checks once
+// that a pad answers there (its /api/meta lists its keys), and the address is kept in the light's settings.
+char              padAddr[16] = "";     // the pad's address, or "" if none yet
+volatile uint32_t padSeen = 0;          // the last ESP that asked for /json (set by the web server's task)
+uint32_t          padTried = 0;         // the last address checked, so each is asked once
+uint32_t          padCheckMs = 0;
+
+class PadSpotter : public AsyncWebHandler {   // looks at each request, never takes one
+ public:
+  bool canHandle(AsyncWebServerRequest* request) override {
+    if (request->url().startsWith("/json") && request->hasHeader("User-Agent") &&
+        request->header("User-Agent").indexOf("ESP32HTTPClient") >= 0)
+      padSeen = (uint32_t)request->client()->remoteIP();
+    return false;
+  }
+};
+
+bool isPad(IPAddress ip) {   // a short wait (under a second), once per address
+  WiFiClient c;
+  if (!c.connect(ip, 80, 400)) return false;
+  c.print(F("GET /api/meta HTTP/1.0\r\nConnection: close\r\n\r\n"));
+  char buf[640]; size_t n = 0; uint32_t t = millis();
+  while (millis() - t < 700 && n < sizeof(buf) - 1) {
+    int a = c.available();
+    if (a > 0) n += c.read((uint8_t*)buf + n, min((size_t)a, sizeof(buf) - 1 - n));
+    else if (!c.connected()) break;
+    else delay(5);
+  }
+  c.stop(); buf[n] = 0;
+  return n > 12 && !strncmp(buf, "HTTP/1.", 7) && !strncmp(buf + 8, " 200", 4) && strstr(buf, "\"maxKeys\"");
+}
+#endif
+
 }  // namespace
 
 class BtlPatternsUsermod : public Usermod {
@@ -440,6 +475,12 @@ class BtlPatternsUsermod : public Usermod {
       request->send(200, "application/json", "{}");
     });
     server.on("/btl", HTTP_GET, [](AsyncWebServerRequest* request) { request->send_P(200, "text/html", BTL_PAGE); });
+    // the top bar's "BTL Macropad" button: the pad's own page, or BTL's Macropad page if no pad has been seen yet
+    server.on("/btl/macropad", HTTP_GET, [](AsyncWebServerRequest* request) {
+      if (padAddr[0]) request->redirect(String(F("http://")) + padAddr + '/');
+      else request->redirect(F("https://btltech1.github.io/btl-macropad/"));
+    });
+    server.addHandler(new PadSpotter());   // added before WLED's own pages, so it sees every request first
 #endif
   }
   void loop() override {
@@ -454,7 +495,29 @@ class BtlPatternsUsermod : public Usermod {
     else if (ms - lastScanMs > 5000) { lastScanMs = ms; scan(false); }       // files added some other way (WLED's file page)
     // let the memory go a few seconds after the last BTL frame (another effect was picked)
     if ((vm || arena) && ms - lastUsedMs > 5000) freePlayer();
+#ifndef BTL_HOST_TEST
+    uint32_t seen = padSeen;
+    if (seen && seen != padTried && ms - padCheckMs > 2000) {
+      padTried = seen; padCheckMs = ms;
+      IPAddress ip(seen); char a[16]; strlcpy(a, ip.toString().c_str(), sizeof(a));
+      if (strcmp(a, padAddr) && isPad(ip)) { strlcpy(padAddr, a, sizeof(padAddr)); configNeedsWrite = true; }
+    }
+#endif
   }
+#ifndef BTL_HOST_TEST
+  void addToConfig(JsonObject& root) override {
+    JsonObject top = root.createNestedObject(F("BTL Patterns"));
+    top[F("Macropad")] = padAddr;   // also shown on Config > Usermods, where it can be changed or cleared
+  }
+  bool readFromConfig(JsonObject& root) override {
+    JsonObject top = root[F("BTL Patterns")];
+    if (top.isNull()) return false;
+    const char* a = top[F("Macropad")] | "";
+    IPAddress ip;
+    if (!a[0] || ip.fromString(a)) strlcpy(padAddr, a, sizeof(padAddr));
+    return true;
+  }
+#endif
   void addToJsonInfo(JsonObject& root) override {
     JsonObject user = root["u"];
     if (user.isNull()) user = root.createNestedObject("u");

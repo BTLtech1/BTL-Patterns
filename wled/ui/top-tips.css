@@ -24,11 +24,16 @@
 	}
 }
 
-/* The BTL build button (last on the top bar, opens /btl). Says "BTL build" where there's room, "BTL" on
-   narrower screens. WLED sizes its top buttons for its own count (6 on a phone, 7 a bit wider, 7 or 8 on a
-   tablet); these make room for one more so the bar stays on one line. */
-@media (max-width: 1023px) { .btlw { display: none; } }
+/* The BTL build button (opens /btl) and the Macropad button (opens the pad that controls this light), last on
+   the top bar. "BTL build" and "Macropad" where there's room, "BTL" and "Pad" on narrower screens. WLED sizes its
+   top buttons for its own count (6 on a phone, 7 a bit wider, 7 or 8 on a tablet); these make room for two more
+   so the bar stays on one line. */
+.btln { display: none; }
+.btlkeys { width: 1em; height: 1em; fill: currentColor; vertical-align: -0.125em; }
+@media (max-width: 1023px) { .btlw { display: none; } .btln { display: inline; } }
 @media (min-width: 640px) and (max-width: 1023px) { .top button { width: 7%; } }
-@media (min-width: 420px) and (max-width: 639px) { .top button { width: 12.5%; } }
-@media (max-width: 419px) { .top button { width: 14.28%; } }
-@media (max-width: 359px), (min-width: 640px) and (max-width: 719px) { .top .tab-label { font-size: 15px; } }
+@media (min-width: 420px) and (max-width: 639px) { .top button { width: 11.1%; } }
+@media (max-width: 419px) { .top button { width: 12.45%; } .top .tab-label { font-size: 14px; } }
+@media (min-width: 640px) and (max-width: 719px) { .top .tab-label { font-size: 15px; } }
+/* under 360px eight of WLED's 44px buttons don't fit: let them be 40px */
+@media (max-width: 359px) { .top button { min-width: 0; } .top .tab-label { font-size: 13px; } }

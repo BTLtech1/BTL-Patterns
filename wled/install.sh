@@ -33,7 +33,11 @@ tip "PC Mode" "Wide layout with everything side by side"
 # to find and plainly marked as BTL's, not WLED's.
 grep -q 'id="buttonBtl"' "$ui/index.htm" || sed -i "/<p class=\"tab-label\">PC Mode<\/p>/a\\
 			<button id=\"buttonBtl\" data-tip=\"This light runs BTL's build of WLED. Open BTL's page: patterns on this light and BTL updates\" onclick=\"window.location.href=getURL('/btl');\"><i class=\"icons\">\&#xe34b;</i><p class=\"tab-label\">BTL<span class=\"btlw\"> build</span></p></button>" "$ui/index.htm"
-[ "$(grep -c 'data-tip=' "$ui/index.htm")" = 9 ] || { echo "Expected 9 top-bar tips in WLED's index.htm"; exit 1; }
+# and a "Macropad" button after it: the BTL Macropad that drives this light (the light notices it), or BTL's
+# Macropad page until one has.
+grep -q 'id="buttonPad"' "$ui/index.htm" || sed -i "/id=\"buttonBtl\"/a\\
+			<button id=\"buttonPad\" data-tip=\"Open the page of the BTL Macropad that controls this light (or BTL's Macropad page, until one does)\" onclick=\"window.open(getURL('/btl/macropad'),'_blank');\"><i class=\"icons\"><svg class=\"btlkeys\" viewBox=\"0 0 24 24\"><rect x=\"2\" y=\"5\" width=\"5.5\" height=\"5.5\" rx=\"1.2\"/><rect x=\"9.25\" y=\"5\" width=\"5.5\" height=\"5.5\" rx=\"1.2\"/><rect x=\"16.5\" y=\"5\" width=\"5.5\" height=\"5.5\" rx=\"1.2\"/><rect x=\"2\" y=\"13.5\" width=\"5.5\" height=\"5.5\" rx=\"1.2\"/><rect x=\"9.25\" y=\"13.5\" width=\"5.5\" height=\"5.5\" rx=\"1.2\"/><rect x=\"16.5\" y=\"13.5\" width=\"5.5\" height=\"5.5\" rx=\"1.2\"/></svg></i><p class=\"tab-label\"><span class=\"btlw\">Macropad</span><span class=\"btln\">Pad</span></p></button>" "$ui/index.htm"
+[ "$(grep -c 'data-tip=' "$ui/index.htm")" = 10 ] || { echo "Expected 10 top-bar tips in WLED's index.htm"; exit 1; }
 grep -q "BTL top-bar tips" "$ui/index.css" || cat "$here/ui/top-tips.css" >> "$ui/index.css"
 echo "Top-bar tips added to WLED's page"
 

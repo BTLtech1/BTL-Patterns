@@ -67,12 +67,18 @@ When a BTL light can't reach a Wi-Fi network, it opens its own Wi-Fi called **BT
 password `wled1234`. Join it from a phone to set the light's Wi-Fi. A light that was set up before 0.3.7 keeps the
 hotspot name it already saved; change it under Config → WiFi Setup if you like.
 
-## WLED's top bar: tips and the BTL build button
+## WLED's top bar: tips, the BTL build button and the Macropad button
 
 The BTL builds add a short tip to each button along the top of WLED's main page (Power, Timer, Sync, Peek, Info,
 Nodes, Config, PC Mode), shown below the button when the mouse rests on it. They also add a **BTL build** button
 at the end of the bar ("BTL" on narrower screens) that opens the light's BTL page, so people can find it and can
-see which parts are BTL's rather than WLED's. `install.sh` writes these into WLED's `wled00/data/index.htm` and
+see which parts are BTL's rather than WLED's.
+
+After it comes **Macropad** ("Pad" on narrower screens). It opens the page of the BTL Macropad that controls the
+light, in a new tab (`/btl/macropad` sends the browser there). A pad asks its lights for their state every few
+seconds; the add-on notes who asks, checks once that a pad answers at that address (`/api/meta`), and keeps the
+address in the light's settings (Config → Usermods → BTL Patterns → Macropad, where it can be changed). Until a
+pad has been seen, the button opens BTL's Macropad page. A pad with a page password isn't recognised. `install.sh` writes these into WLED's `wled00/data/index.htm` and
 adds `wled/ui/top-tips.css` to `index.css` before the build (that file also makes room on the bar for the extra
 button at every screen width). If a newer WLED renames a button, the script stops with a message instead of
 building without it.
