@@ -4,12 +4,12 @@
     {"id": "interval", "label": "Time between drips", "min": 0.1, "max": 3, "default": 0.5, "step": 0.1, "unit": "s"},
     {"id": "amount", "label": "How much sand", "min": 0.1, "max": 0.9, "default": 0.6, "step": 0.05},
     {"id": "gravity", "label": "Gravity", "min": 20, "max": 300, "default": 120, "step": 5},
-    {"id": "bounce", "label": "Bounce height", "min": 0, "max": 40, "default": 6, "step": 1, "unit": "LEDs"},
     {"id": "colors", "label": "Colours", "type": "choice", "default": 0, "options": ["Palette gradient (like WLED)", "One colour", "Two colours", "Three colours", "Rainbow by position", "Disco (moving colours)"]},
     {"id": "palette", "label": "Palette", "type": "choice", "default": 8, "options": ["Tertiary (WLED 34)", "Fire (WLED 35)", "Sunset (WLED 13)", "Icefire (WLED 36)", "Orange & Teal (WLED 44)", "Orangery (WLED 47)", "Aurora (WLED 50)", "Rainbow", "Amber sand", "Ocean"]},
     {"id": "shift", "label": "Colour shift", "min": 0, "max": 1, "default": 0.0, "step": 0.01},
     {"id": "flip", "label": "Change colour when it falls", "type": "toggle", "default": false},
-    {"id": "variety", "label": "Random drip types", "type": "toggle", "default": true}
+    {"id": "variety", "label": "Random drip types", "type": "toggle", "default": true},
+    {"id": "bounce", "label": "Bounce height", "min": 0, "max": 40, "default": 6, "step": 1, "unit": "LEDs"}
   ]} */
 
 // Two piles: ends[0] sits at LED 0, ends[1] at the last LED. Element k of a pile is k LEDs in from

@@ -51,12 +51,12 @@
     "Time between drips",
     "How much sand",
     "Gravity",
-    "Bounce height",
     "Colours",
     "Palette",
     "Colour shift",
     "Change colour when it falls",
-    "Random drip types"
+    "Random drip types",
+    "Bounce height"
    ],
    "added": "2026-12-11",
    "updated": "2026-12-16",
@@ -87,12 +87,12 @@
     "Time between drips",
     "How much sand",
     "Gravity",
-    "Bounce height",
     "Colours",
     "Palette",
     "Colour shift",
     "Change colour when it falls",
-    "Random drip types"
+    "Random drip types",
+    "Bounce height"
    ],
    "added": "2026-12-11",
    "updated": "2026-12-16",
