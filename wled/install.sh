@@ -29,6 +29,10 @@ tip "Info"    "About this light: version, Wi-Fi signal, power use"
 tip "Nodes"   "Other WLED lights on your Wi-Fi"
 tip "Config"  "Settings: LEDs, Wi-Fi, sync, time"
 tip "PC Mode" "Wide layout with everything side by side"
-[ "$(grep -c 'data-tip=' "$ui/index.htm")" = 8 ] || { echo "Expected 8 top-bar tips in WLED's index.htm"; exit 1; }
+# and a "BTL build" button at the end of the bar that opens the light's BTL page, so the BTL parts are easy
+# to find and plainly marked as BTL's, not WLED's.
+grep -q 'id="buttonBtl"' "$ui/index.htm" || sed -i "/<p class=\"tab-label\">PC Mode<\/p>/a\\
+			<button id=\"buttonBtl\" data-tip=\"This light runs BTL's build of WLED. Open BTL's page: patterns on this light and BTL updates\" onclick=\"window.location.href=getURL('/btl');\"><i class=\"icons\">\&#xe34b;</i><p class=\"tab-label\">BTL<span class=\"btlw\"> build</span></p></button>" "$ui/index.htm"
+[ "$(grep -c 'data-tip=' "$ui/index.htm")" = 9 ] || { echo "Expected 9 top-bar tips in WLED's index.htm"; exit 1; }
 grep -q "BTL top-bar tips" "$ui/index.css" || cat "$here/ui/top-tips.css" >> "$ui/index.css"
 echo "Top-bar tips added to WLED's page"

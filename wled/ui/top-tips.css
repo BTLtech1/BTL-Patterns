@@ -23,3 +23,12 @@
 		opacity: 1; visibility: visible; transition-delay: .4s;
 	}
 }
+
+/* The BTL build button (last on the top bar, opens /btl). Says "BTL build" where there's room, "BTL" on
+   narrower screens. WLED sizes its top buttons for its own count (6 on a phone, 7 a bit wider, 7 or 8 on a
+   tablet); these make room for one more so the bar stays on one line. */
+@media (max-width: 1023px) { .btlw { display: none; } }
+@media (min-width: 640px) and (max-width: 1023px) { .top button { width: 7%; } }
+@media (min-width: 420px) and (max-width: 639px) { .top button { width: 12.5%; } }
+@media (max-width: 419px) { .top button { width: 14.28%; } }
+@media (max-width: 359px), (min-width: 640px) and (max-width: 719px) { .top .tab-label { font-size: 15px; } }
