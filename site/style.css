@@ -52,7 +52,7 @@ main{padding-top:26px;padding-bottom:40px;min-height:70vh}
 .badge.new{background:var(--acc);color:var(--accInk);border-color:var(--acc);font-weight:700}
 .chip.hot{border-color:rgba(255,181,71,.6);color:var(--acc)}
 .chip.hot[aria-pressed=true]{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
-.mobile-dl{display:none}
+.mobile-dl{display:none}.mobile-setup{display:none}
 .card canvas{display:block;width:100%;height:96px;background:#0b0c0e}
 .card.tall canvas{height:180px}
 .card .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px;flex:1}
@@ -108,7 +108,7 @@ textarea.code{width:100%;min-height:340px;max-height:none;resize:vertical}
 code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(--panel2);padding:1px 5px;border-radius:3px}
 @media (max-width:860px){.intro{grid-template-columns:minmax(0,1fr)}.detail{grid-template-columns:minmax(0,1fr)}.stage{position:static}}
 @media (max-width:600px){.card canvas{height:80px}
-  h1{font-size:28px}.intro{gap:10px;margin-bottom:6px}.intro p{font-size:15px}.cta{display:none}.mobile-dl{display:block}
+  h1{font-size:28px}.intro{gap:10px;margin-bottom:6px}.intro p{font-size:15px}.cta{display:none}.mobile-dl{display:block}.mobile-setup{display:block;margin-top:4px}
   .bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:10px 0 14px}
   .bar label span{display:none}.bar label select{width:100%}.bar label.hazelab{grid-column:1/-1}.bar label.hazelab span{display:inline}.bar label.hazelab input.haze{flex:1;width:auto}.bar input[type=search]{grid-column:1/-1;width:100%}
   .bar .chips{grid-column:1/-1;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.chip{flex:none}nav a{padding:8px 7px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}

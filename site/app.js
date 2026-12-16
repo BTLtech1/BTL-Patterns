@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.23.1";
+  const APP_VERSION = "0.23.2";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -114,6 +114,7 @@
   }
   // Where the BTL Music app lives (a Windows app that makes the lights follow whatever the computer plays)
   const MUSIC_APP = "https://btltech1.github.io/btl-macropad/#music";
+  const SETUP_PAGE = "https://btltech1.github.io/BTL-Patterns/"; // installs BTL's build of WLED on a new board
   const musicApp = () => h("a", { href: MUSIC_APP, target: "_blank", rel: "noopener" }, "BTL Music app");
   // "pc" = whatever the computer is playing, through the browser's "share" box (a tab's sound, or the whole
   // computer's on Windows). Desktop Chrome and Edge can do it; phones, Safari and Firefox can't share sound.
@@ -655,8 +656,10 @@
     put(app,
       h("div", { class: "intro" },
         h("div", {}, h("h1", {}, "Light pattern simulator"),
-          h("p", { class: "muted" }, "Every pattern here plays live on a virtual strip and is checked for strobing before it's added. Tap one to try its settings. Power use is shown as a rough guide; patterns run on any power supply.")),
+          h("p", { class: "muted" }, "Every pattern here plays live on a virtual strip and is checked for strobing before it's added. Tap one to try its settings. Power use is shown as a rough guide; patterns run on any power supply."),
+          h("p", { class: "muted mobile-setup" }, "New lights? ", h("a", { href: SETUP_PAGE, target: "_blank", rel: "noopener" }, "Set up a new light"), " with BTL's build of WLED.")),
         h("div", { class: "actions cta", style: "justify-content:flex-end" },
+          h("a", { class: "btn", href: SETUP_PAGE, target: "_blank", rel: "noopener", title: "Put BTL's build of WLED on a new ESP32 board over USB, then join it to your Wi-Fi" }, "Set up a new light"),
           h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + localDay() + ".zip", items) }, "Download all (" + items.length + ")"),
           h("a", { class: "btn main", href: "#/make" }, "Make or check a pattern"))),
       hero,
@@ -1069,7 +1072,7 @@
         meta.description ? h("p", {}, meta.description) : null,
         h("div", { class: "actions" }, opts.origin === "library" ? starButton({ meta }) : null, lightsBtn, dials.any ? null : saveBtn, dials.any ? null : wledBtn, shareBtn, dlBtn, remix, submit),
         dials.any ? h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "This is a played pattern: it reads the pad's dials. Play on my lights runs it on your lights while the pad's page stays open, and you play it with the pad's own dials or the dials on that page. It can't be saved on a pad or a WLED light yet. When it's ready, send it to BTL: the good ones get built into the pad as toys.") :
-          h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Save to my pad keeps it on your BTL Macropad, so the pad plays it by itself with no page open. No internet where the pad is? Take the ", boardDl, " and load it on the pad's page. Send to my WLED light adds it to a WLED light that runs the ", h("a", { href: "https://btltech1.github.io/BTL-Patterns/", target: "_blank", rel: "noopener" }, "BTL build of WLED"), ", where it joins the light's own effects."),
+          h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Save to my pad keeps it on your BTL Macropad, so the pad plays it by itself with no page open. No internet where the pad is? Take the ", boardDl, " and load it on the pad's page. Send to my WLED light adds it to a WLED light that runs the ", h("a", { href: SETUP_PAGE, target: "_blank", rel: "noopener" }, "BTL build of WLED"), ", where it joins the light's own effects."),
         sendBox),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
       h("div", { class: "panel" }, h("h2", {}, "Checks"), report),
@@ -1394,7 +1397,7 @@
       h("h2", { style: "margin-top:24px" }, "Playing a pattern on your lights"),
       h("p", {}, "A website can't reach the lights on your home network by itself, so there are three ways to get a pattern onto them:"),
       h("ul", {},
-        li(h("b", {}, "Send to my WLED light. "), "For a light running the ", h("a", { href: "https://btltech1.github.io/BTL-Patterns/", target: "_blank", rel: "noopener" }, "BTL build of WLED"), ". The pattern is added to the light and shows up among its own effects. It keeps playing with no page open."),
+        li(h("b", {}, "Send to my WLED light. "), "For a light running the ", h("a", { href: SETUP_PAGE, target: "_blank", rel: "noopener" }, "BTL build of WLED"), ". The pattern is added to the light and shows up among its own effects. It keeps playing with no page open."),
         li(h("b", {}, "Save to my pad. "), "For a ", h("a", { href: "https://github.com/BTLtech1/btl-macropad", target: "_blank", rel: "noopener" }, "BTL Macropad"), ". The pad keeps the pattern and plays it on your lights by itself."),
         li(h("b", {}, "Play on my lights. "), "The pad's own page opens and plays the pattern, sending the colours to your lights. Keep that page open while it plays. This is the way for patterns you play with the dials.")),
       h("p", {}, "Light toys are different: they're built into the pad, so Play on my lights just starts them there."),
