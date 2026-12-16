@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.23.2";
+  const APP_VERSION = "0.23.3";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -243,8 +243,16 @@
     const a = padAddress();
     if (!a) return;
     log("info", "Opening the pad", { hash: hash.slice(0, 60) });
-    window.open("http://" + a + "/#" + hash, "_blank", "noopener");
-    toast("Your pad's page is opening in a new tab. Keep it open while it plays.");
+    openTab("http://" + a + "/#" + hash, "Your pad's page is opening in a new tab. Keep it open while it plays.", "Open your pad's page");
+  }
+  // Opens the pad's or the light's page in a new tab. When the click was a while ago (the pattern was being
+  // made ready first), browsers block the tab as a pop-up; then the message offers a link, which is a fresh
+  // click and always opens.
+  function openTab(url, msg, linkText) {
+    const w = window.open(url, "_blank");
+    if (w) { try { w.opener = null; } catch (e) {} toast(msg); return; }
+    log("info", "New tab blocked; offering a link");
+    toast(h("span", {}, "Your browser stopped the new tab. ", h("a", { href: url, target: "_blank", rel: "noopener", onclick: () => { const t = document.getElementById("toast"); if (t) t.hidden = true; } }, linkText)), 15000);
   }
 
   // A WLED light with the BTL add-on has its own page (http://<light>/btl) that fetches the pattern from here.
@@ -256,8 +264,7 @@
     if (!/^[a-z0-9.-]+(:\d+)?$/i.test(addr)) { toast("That doesn't look like an address. Try the light's number, like 192.168.1.50."); return; }
     store.set("wledAddr", addr);
     log("info", "Opening the WLED light", { hash: hash.slice(0, 60) });
-    window.open("http://" + addr + "/btl#" + hash, "_blank", "noopener");
-    toast("Your light's page is opening in a new tab. Press Add it there.");
+    openTab("http://" + addr + "/btl#" + hash, "Your light's page is opening in a new tab. Press Add it there.", "Open your light's page");
   }
 
   // ------------------------------------------------------------------ the library
@@ -1424,11 +1431,11 @@
 
   // ------------------------------------------------------------------ misc UI
   let toastTimer = null;
-  function toast(msg) {
+  function toast(msg, ms) {   // msg: text, or an element (a message with a link)
     let t = document.getElementById("toast");
     if (!t) { t = h("div", { id: "toast", role: "status", style: "position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#22262b;border:1px solid var(--line);padding:10px 16px;border-radius:8px;z-index:30;max-width:min(92vw,520px)" }); document.body.append(t); }
-    t.textContent = msg; t.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
+    t.replaceChildren(msg); t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms || 4000);
   }
   async function copyText(s) {
     try { await navigator.clipboard.writeText(s); }
