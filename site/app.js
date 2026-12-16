@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.23.3";
+  const APP_VERSION = "0.23.4";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -1038,7 +1038,7 @@
       if (!r.ok) throw new Error("This pattern didn't pass its checks, so it can't go on a board.");
       const { boardFile } = await import("./board/btlc.mjs");
       const p = BT.parse(opts.text);
-      const f = boardFile(p.body, p.headerLines, meta, BT.defaultParams(meta), r.flashing);
+      const f = boardFile(p.body, p.headerLines, meta, { ...BT.defaultParams(meta), ...params }, r.flashing);   // the settings as set on this page
       if (!f.ok) throw new Error("This pattern can't run on a board yet. Line " + f.errors[0].line + ": " + f.errors[0].msg + (f.errors.length > 1 ? " (and " + (f.errors.length - 1) + " more)" : ""));
       return { f, r };
     };

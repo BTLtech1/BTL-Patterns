@@ -26,7 +26,7 @@
   {
    "id": "btl-hourglass",
    "name": "BTL Hourglass",
-   "version": "2.3.0",
+   "version": "2.4.0",
    "author": "BTL",
    "description": "A real hourglass: the sand starts piled at the far end and drips grain by grain to the other end, then it flips and runs back (on a ring it keeps going round). Every drip lands its own way (a plain drop, a slam that kicks the pile up, a soft landing or a hop). Each grain has its own palette colour and changes colour when it falls.",
    "looks": "A pile of many-coloured grains sits at one end; single grains drop off one at a time, fall along the strip, change colour and land in a growing pile at the other end.",
@@ -46,11 +46,12 @@
     "red",
     "yellow"
    ],
-   "amps": 3.2,
+   "amps": 3.1,
    "settings": [
     "Time between drips",
     "How much sand",
     "Gravity",
+    "Bounce height",
     "Colours",
     "Palette",
     "Colour shift",
@@ -58,13 +59,13 @@
     "Random drip types"
    ],
    "added": "2026-12-11",
-   "updated": "2026-12-13",
+   "updated": "2026-12-16",
    "file": "btl-hourglass.btlfx"
   },
   {
    "id": "btl-hourglass-amber",
    "name": "BTL Hourglass Amber",
-   "version": "1.3.0",
+   "version": "1.4.0",
    "author": "BTL",
    "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.",
    "looks": "A pile of amber grains sits at one end; single grains drop off one at a time, fall along the strip and land in a growing pile at the other end.",
@@ -86,6 +87,7 @@
     "Time between drips",
     "How much sand",
     "Gravity",
+    "Bounce height",
     "Colours",
     "Palette",
     "Colour shift",
@@ -93,7 +95,7 @@
     "Random drip types"
    ],
    "added": "2026-12-11",
-   "updated": "2026-12-13",
+   "updated": "2026-12-16",
    "file": "btl-hourglass-amber.btlfx"
   },
   {
