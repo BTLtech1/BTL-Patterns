@@ -430,6 +430,41 @@
    ],
    "added": "2026-12-13",
    "file": "police-lights.btlfx"
+  },
+  {
+   "id": "rolling-wipe",
+   "name": "Rolling Wipe",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "A wipe with a rolling colour band at its front. The strip is one solid colour; a band slides along it, cycling through the colours as it goes, and leaves a new solid colour behind. The band never uses the colour it's sliding over, so it always stands out. Then the next wipe starts from the new colour.",
+   "looks": "The strip is one solid colour. A short band of changing colour slides from one end to the other, leaving a different solid colour behind it, then another band starts.",
+   "tags": [
+    "calm",
+    "rainbow",
+    "random"
+   ],
+   "seen": [
+    "fills the strip",
+    "still",
+    "changes colour"
+   ],
+   "colours": [
+    "blue",
+    "pink",
+    "orange"
+   ],
+   "amps": 8.1,
+   "settings": [
+    "Seconds per wipe",
+    "Band width",
+    "Colour roll speed",
+    "Pause between wipes",
+    "Keep away from the background colour",
+    "Colour strength",
+    "Other direction"
+   ],
+   "added": "2026-12-16",
+   "file": "rolling-wipe.btlfx"
   }
  ],
  "toys": [

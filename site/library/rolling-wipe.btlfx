@@ -1,0 +1,46 @@
+/* btlfx {"btlfx": 1, "id": "rolling-wipe", "name": "Rolling Wipe", "version": "1.0.0", "author": "BTL",
+  "description": "A wipe with a rolling colour band at its front. The strip is one solid colour; a band slides along it, cycling through the colours as it goes, and leaves a new solid colour behind. The band never uses the colour it's sliding over, so it always stands out. Then the next wipe starts from the new colour.",
+  "looks": "The strip is one solid colour. A short band of changing colour slides from one end to the other, leaving a different solid colour behind it, then another band starts.",
+  "tags": ["calm", "rainbow", "random"], "leds": 150,
+  "params": [
+    {"id": "wipe", "label": "Seconds per wipe", "min": 1, "max": 20, "default": 4, "step": 0.5, "unit": "s"},
+    {"id": "band", "label": "Band width", "min": 0.03, "max": 0.5, "default": 0.12, "step": 0.01},
+    {"id": "roll", "label": "Colour roll speed", "min": 0.05, "max": 2, "default": 0.5, "step": 0.05},
+    {"id": "pause", "label": "Pause between wipes", "min": 0, "max": 5, "default": 0.5, "step": 0.1, "unit": "s"},
+    {"id": "gap", "label": "Keep away from the background colour", "min": 0.05, "max": 0.3, "default": 0.12, "step": 0.01},
+    {"id": "sat", "label": "Colour strength", "min": 0.4, "max": 1, "default": 1, "step": 0.05},
+    {"id": "reverse", "label": "Other direction", "type": "toggle", "default": false}
+  ]} */
+
+// The strip ahead of the band is the old colour ("unpaved"), behind it the new colour ("paved").
+// pos is where the band's front is, from 0 (start) to 1 + band width (gone off the end).
+let pos = 0, oldHue = 0.6, newHue = 0.05, roll = 0, wait = 0;
+
+// A new colour for the next wipe: at least a fifth of the way round the colour wheel from the old one.
+function pickNew(from) { return from + 0.2 + random() * 0.6; }
+
+function frame(dt) {
+  roll += dt * params.roll;
+  if (wait > 0) {
+    wait -= dt;
+    if (wait <= 0) { oldHue = newHue; newHue = pickNew(oldHue); pos = 0; }
+    return;
+  }
+  pos += dt * (1 + params.band) / params.wipe;
+  if (pos >= 1 + params.band) { pos = 1 + params.band; wait = Math.max(params.pause, 0.001); }
+}
+
+// The band's colour: it rolls round the colour wheel but skips the stretch near the background colour,
+// so it never blends into what it's sliding over.
+function bandHue() {
+  const g = params.gap, r = roll - Math.floor(roll);
+  return oldHue + g + r * (1 - 2 * g);
+}
+
+function pixel(i, x, y) {
+  const at = params.reverse ? 1 - x : x;
+  const s = params.sat;
+  if (at > pos) hsv(oldHue, s, 1);                     // not reached yet
+  else if (at > pos - params.band) hsv(bandHue(), s, 1); // the band
+  else hsv(newHue, s, 1);                              // wiped
+}

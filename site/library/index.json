@@ -84,6 +84,12 @@
       "reviewed": true,
       "added": "2026-12-13",
       "version": "1.0.0"
+    },
+    {
+      "file": "rolling-wipe.btlfx",
+      "reviewed": true,
+      "added": "2026-12-16",
+      "version": "1.0.0"
     }
   ]
 }
