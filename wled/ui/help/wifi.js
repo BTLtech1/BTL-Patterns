@@ -1,0 +1,20 @@
+var BTL_HELP = [
+	["CS\\d", "Your home Wi-Fi's name. Press + to add a second network the light can use when the first isn't there."],
+	["PW\\d", "Your home Wi-Fi's password."],
+	["BS\\d", "Leave empty. Only for homes where several routers share one Wi-Fi name and this light should stick to one of them."],
+	["IP\\d0", "Leave at 0.0.0.0 and your router gives the light its address. Fill it in only to fix the light's address yourself."],
+	["GW\\d0", "Only used with a fixed address: your router's address, often 192.168.1.1."],
+	["SN\\d0", "Only used with a fixed address. Almost always 255.255.255.0."],
+	["ETH", "Only for boards with a wired network socket. Leave at None for Wi-Fi boards."],
+	["D0", "The server the light asks to look up internet names. Leave it as it is."],
+	["CM", "A name for reaching the light: type http://name.local instead of its number. Works on computers and iPhones, not on every Android phone."],
+	["AS", "The name of the light's own setup hotspot. It appears when the light can't reach your Wi-Fi, so you can set it up from a phone."],
+	["AH", "Hides the setup hotspot from Wi-Fi lists. You'd have to type its name to join it."],
+	["AP", "The setup hotspot's password, at least 8 characters. Empty means anyone nearby could join it and change the light."],
+	["AC", "The Wi-Fi channel the setup hotspot uses. Leave it as it is."],
+	["AB", "When the setup hotspot opens. The usual choice opens it only when the light can't join your Wi-Fi as it starts."],
+	["FG", "Only for older ESP8266 boards. Leave it off."],
+	["WS", "Keeps the light's Wi-Fi fully awake. Try it if the light keeps dropping off Wi-Fi or syncs slowly. Uses a little more power."],
+	["TX", "How strongly the light transmits. Only lower it if you've been told to: too low and you can't reach the light."],
+	["RE", "For WLED remotes and for syncing lights without a router. Leave it off if you don't use either."]
+];

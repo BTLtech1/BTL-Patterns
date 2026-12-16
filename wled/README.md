@@ -74,6 +74,18 @@ building without it.
 On WLED's LED settings page, the script also labels "Length" as **Length (# of LEDs)** (it reads like metres;
 WLED's word stays so its guides still match), with a hover note on the main one. Same rule: if WLED changes that page, the script stops.
 
+## Help on WLED's settings pages
+
+Every setting on WLED's settings pages (WiFi, LED, UI, Sync, Time, Security, Usermods, 2D) gets a small **?** after
+it with a plain-English note: hover it with a mouse, or tap it on a phone or in the WLED app. The notes are in
+`wled/ui/help/<page>.js` (pairs of the setting's form name, as a pattern, and its note); `wled/ui/settings-help.js`
+shows them and keeps them in step as WLED adds or hides rows. `install.sh` puts both at the end of each settings
+page. Before that, `wled/ui/check-help.mjs` checks that every note still has its setting on this WLED's pages, and
+the build stops if one doesn't, so a WLED update that renames a setting is caught.
+
+To add or change a note, edit the page's file in `wled/ui/help/` and run
+`node wled/ui/check-help.mjs path/to/WLED/wled00/data`.
+
 ## Building it
 
 ```

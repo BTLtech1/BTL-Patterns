@@ -41,3 +41,16 @@ echo "Top-bar tips added to WLED's page"
 sed -i 's|Length: <input type="number" name="LC|Length (# of LEDs): <input title="How many LEDs are on this strip. Count them, or LEDs per metre × metres." type="number" name="LC|; s|Length: <input type="number" name="XC|Length (# of LEDs): <input type="number" name="XC|' "$ui/settings_leds.htm"
 [ "$(grep -c 'Length (# of LEDs): <input' "$ui/settings_leds.htm")" = 2 ] || { echo "WLED's LED settings page has changed: fix the Length (# of LEDs) label in wled/install.sh"; exit 1; }
 echo "LED settings say Length (# of LEDs)"
+
+# Settings help: a "?" after each setting with a plain-English note (wled/ui/help/<page>.js, shown by
+# wled/ui/settings-help.js). First make sure every note still has its setting on this WLED's pages.
+node "$here/ui/check-help.mjs" "$ui" > /dev/null || { node "$here/ui/check-help.mjs" "$ui" | grep -v "notes checked"; echo "Fix wled/ui/help for this WLED"; exit 1; }
+for h in "$here"/ui/help/*.js; do
+  f="$ui/settings_$(basename "$h" .js).htm"
+  grep -q "BTL help:" "$f" && continue
+  { echo "<script>"; cat "$h" "$here/ui/settings-help.js"; echo "</script>"; } > "$f.help"
+  awk -v help="$f.help" '/<\/body>/ && !done { while ((getline l < help) > 0) print l; done = 1 } { print }' "$f" > "$f.new"
+  mv "$f.new" "$f"; rm "$f.help"
+  grep -q "BTL help:" "$f" || { echo "Couldn't add the help to $f"; exit 1; }
+done
+echo "Help added to WLED's settings pages"
