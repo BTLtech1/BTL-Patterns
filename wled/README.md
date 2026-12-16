@@ -61,6 +61,13 @@ those once by hand from the install page.
 The BTL builds set `WLED_REPO` to "unknown", which takes away WLED's own **Auto update** button: it would fetch
 plain WLED and the patterns would stop showing.
 
+## Tips on WLED's buttons
+
+The BTL builds add a short tip to each button along the top of WLED's main page (Power, Timer, Sync, Peek, Info,
+Nodes, Config, PC Mode), shown below the button when the mouse rests on it. `install.sh` writes them into WLED's
+`wled00/data/index.htm` and adds `wled/ui/top-tips.css` to `index.css` before the build. If a newer WLED
+renames a button, the script stops with a message instead of building without that tip.
+
 ## Building it
 
 ```

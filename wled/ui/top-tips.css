@@ -1,0 +1,25 @@
+
+/* BTL top-bar tips: wled/install.sh adds data-tip to the buttons along the top and this to the end of index.css.
+   Shown below the button (WLED's own tooltips open above, off the top of the screen here), after a short
+   pause, only where there is a mouse. */
+@media (hover:hover) {
+	.top button[data-tip] { position: relative; }
+	.top button[data-tip]::after, .top button[data-tip]::before {
+		position: absolute; opacity: 0; visibility: hidden; pointer-events: none; z-index: 2;
+		transition: opacity .2s ease, visibility .2s ease;
+	}
+	.top button[data-tip]::after {
+		content: attr(data-tip); top: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+		width: max-content; max-width: 220px; padding: 8px 12px; border-radius: 6px;
+		background: var(--c-5); color: var(--c-f); box-shadow: 4px 4px 10px 4px var(--c-1);
+		font-size: 14px; line-height: 1.35; text-align: center; white-space: normal;
+	}
+	.top button[data-tip]::before {
+		content: ""; top: calc(100% - 8px); left: calc(50% - 8px); border: 8px solid transparent;
+		border-bottom-color: var(--c-5);
+	}
+	.top .btnwrap button:first-child::after { left: 0; transform: none; }
+	.top button[data-tip]:hover::after, .top button[data-tip]:hover::before {
+		opacity: 1; visibility: visible; transition-delay: .4s;
+	}
+}

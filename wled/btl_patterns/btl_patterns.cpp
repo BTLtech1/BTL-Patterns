@@ -18,7 +18,7 @@
 #include "btl_page.h"
 #endif
 
-#define BTL_ADDON_VERSION "0.3.1"   // keep in step with wled/VERSION
+#define BTL_ADDON_VERSION "0.3.2"   // keep in step with wled/VERSION
 #define BTL_SLOTS      8            // effects kept in WLED's list (more files than this are not listed)
 #define BTL_MAX_FILE   24576        // biggest .btlp read
 #define BTL_MAX_META   4000         // biggest header (name and settings) in a .btlp
