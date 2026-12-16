@@ -19,6 +19,7 @@ img{max-width:100%;border:1px solid var(--line);border-radius:6px;background:#ff
 .have input{font:inherit;width:200px;padding:7px 9px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink)}
 .have button,.have a.btn{font:inherit;font-weight:600;padding:7px 14px;border:0;border-radius:5px;background:var(--acc);color:#fff;cursor:pointer;text-decoration:none}
 .have .alt{background:none;color:var(--acc);padding:7px 4px;font-weight:400}
+.tip{text-align:left;border:1px solid var(--acc);border-radius:6px;padding:10px 14px;margin:18px auto 0;max-width:600px}.tip ol{margin:6px 0 0}
 table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid var(--line);padding:6px 8px;text-align:left}
 </style></head><body><main>
 <h1>BTL build of WLED</h1>
@@ -47,6 +48,13 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
     <span slot="not-allowed"></span>
   </esp-web-install-button>
   <p class="sub">The big S3 DevKit has its own button because the installer can't tell the two kinds of S3 apart. Other boards aren't built yet. If you need one, <a href="https://github.com/BTLtech1/BTL-Patterns/issues/new" target="_blank" rel="noopener">open a ticket on GitHub</a> and I'll try to add it.</p>
+  <div class="tip"><b>Board not in the list, or the install won't start or stops partway?</b> Put the board in install mode:
+    <ol>
+      <li>Hold the <b>BOOT</b> button (sometimes marked <b>B</b> or <b>0</b>).</li>
+      <li>While still holding it, press and let go of <b>RESET</b> (<b>RST</b> or <b>EN</b>).</li>
+      <li>Let go of BOOT, then click the install button again and pick the port.</li>
+    </ol>
+    When it's finished, unplug the board and plug it back in so it starts the new software.</div>
 </section>
 
 <h2>A light that already runs WLED</h2>
