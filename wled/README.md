@@ -67,6 +67,13 @@ When a BTL light can't reach a Wi-Fi network, it opens its own Wi-Fi called **BT
 password `wled1234`. Join it from a phone to set the light's Wi-Fi. A light that was set up before 0.3.7 keeps the
 hotspot name it already saved; change it under Config → WiFi Setup if you like.
 
+## Pins left free for LEDs
+
+Plain WLED's music add-on (AudioReactive) holds pins 14, 15 and 32 for a microphone from the start, so WLED refuses
+them for LEDs ("Sorry, pins ... can't be used"). The BTL builds start with no microphone pins (`I2S_SDPIN`,
+`I2S_WSPIN` and `I2S_CKPIN` set to -1). Someone who wires a microphone sets its pins under Config → Usermods →
+AudioReactive. Lights set up before 0.3.9 keep the pins they saved; set them to -1 there to free them.
+
 ## WLED's top bar: tips, the BTL build button and the Macropad button
 
 The BTL builds add a short tip to each button along the top of WLED's main page (Power, Timer, Sync, Peek, Info,
