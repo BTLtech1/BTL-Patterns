@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.23.5";
+  const APP_VERSION = "0.23.6";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -1067,6 +1067,21 @@
         openOnPad("save" + route + (r.flashing ? "&ok" : ""));
       } catch (e) { toast(e.message); log("warn", "Save to pad: " + e.message); }
     } }, "Save to my pad");
+    // Copy for my pad: the board file (already checked and built here, with this page's settings) as text
+    // for the pad page's Paste box. Much quicker than Save to my pad, which loads the website's player on the
+    // pad's page and checks the pattern all over again.
+    let copyArmed = false;
+    const copyBtn = h("button", { class: "btn", type: "button", title: "Copies it for your BTL Macropad: paste it into the Paste box on your pad's page", onclick: async () => {
+      try {
+        const { r, f } = await boardBuild();
+        if (r.flashing && !copyArmed) { copyArmed = true; copyBtn.textContent = "Contains flashing: tap again to copy it"; return; }
+        copyArmed = false; copyBtn.textContent = "Copy for my pad";
+        let b = ""; const u = f.file; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+        await copyText("BTLP:" + btoa(b));
+        toast("Copied. On your pad's page, under Stored patterns, click the Paste box and press Ctrl+V.");
+        log("info", "Copied for the pad", { id: meta.id, bytes: u.length });
+      } catch (e) { toast(e.message); log("warn", "Copy for pad: " + e.message); }
+    } }, "Copy for my pad");
     let wledArmed = false;
     const wledBtn = h("button", { class: "btn", type: "button", title: "Adds it to a WLED light that has the BTL add-on: it shows up in the light's effect list", onclick: async () => {
       try {
@@ -1092,9 +1107,9 @@
         h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, meta.name),
         h("div", { class: "muted", style: "font-size:14px" }, (meta.author ? "by " + meta.author + " · " : "") + "version " + meta.version + (meta.audio ? " · reacts to music" : "")),
         meta.description ? h("p", {}, meta.description) : null,
-        h("div", { class: "actions" }, opts.origin === "library" ? starButton({ meta }) : null, lightsBtn, dials.any ? null : saveBtn, dials.any ? null : wledBtn, shareBtn, dlBtn, remix, submit),
+        h("div", { class: "actions" }, opts.origin === "library" ? starButton({ meta }) : null, lightsBtn, dials.any ? null : saveBtn, dials.any ? null : copyBtn, dials.any ? null : wledBtn, shareBtn, dlBtn, remix, submit),
         dials.any ? h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "This is a played pattern: it reads the pad's dials. Play on my lights runs it on your lights while the pad's page stays open, and you play it with the pad's own dials or the dials on that page. It can't be saved on a pad or a WLED light yet. When it's ready, send it to BTL: the good ones get built into the pad as toys.") :
-          h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Save to my pad keeps it on your BTL Macropad, so the pad plays it by itself with no page open. No internet where the pad is? Take the ", boardDl, " and load it on the pad's page. Send to my WLED light adds it to a WLED light that runs the ", h("a", { href: SETUP_PAGE, target: "_blank", rel: "noopener" }, "BTL build of WLED"), ", where it joins the light's own effects."),
+          h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Save to my pad keeps it on your BTL Macropad, so the pad plays it by itself with no page open. Quicker: Copy for my pad, then paste it into the Paste box on your pad's page. No internet where the pad is? Take the ", boardDl, " and load it on the pad's page. Send to my WLED light adds it to a WLED light that runs the ", h("a", { href: SETUP_PAGE, target: "_blank", rel: "noopener" }, "BTL build of WLED"), ", where it joins the light's own effects."),
         sendBox),
       (meta.params || []).length ? h("div", { class: "panel" }, h("h2", {}, "Settings"), paramBox, resetBtn) : null,
       h("div", { class: "panel" }, h("h2", {}, "Checks"), report),
