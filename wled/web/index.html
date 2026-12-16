@@ -62,9 +62,9 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid 
 <h2>A new board, over USB</h2>
 <ol>
   <li>Plug the board into your computer with a USB <b>data</b> cable (charge-only cables won't work).</li>
-  <li>Click <b>Install on a new board</b>, pick the port that appears (often "USB JTAG/serial" on a C3, "CH340" or "CP210x" on a classic ESP32 or an S3 DevKit), then <b>Install</b>.</li>
+  <li>Click <b>Install on a new board</b>, pick the port that appears (often "USB JTAG/serial" on a C3 or S3 SuperMini, "CH340" or "CP210x" on a classic ESP32 or an S3 DevKit), then <b>Install</b>.</li>
   <li>It asks whether to <b>erase the device</b> first. For a new board, or one that had something else on it, leave <b>Erase</b> ticked. Erasing removes everything on the board, WLED settings included.</li>
-  <li>When it finishes, it asks for your <b>Wi-Fi</b>. If it doesn't ask, join the Wi-Fi network called <b>BTL WLED</b> (password <code>wled1234</code>) from your phone and set your Wi-Fi there.</li>
+  <li>When it finishes, it asks for your <b>Wi-Fi</b>. If it doesn't ask (common on S3 and C3 SuperMinis: the board doesn't restart by itself), unplug the board, plug it back in, click <b>Install on a new board</b> again and pick the same port. It now offers <b>Connect to Wi-Fi</b>. Or join the Wi-Fi network called <b>BTL WLED</b> (password <code>wled1234</code>) from your phone and set your Wi-Fi there.</li>
   <li>Open the light's page and set up your LEDs under <b>Config</b>, then <b>LED Preferences</b>, as with any WLED.</li>
 </ol>
 <p class="sub">Stuck on "Connecting"? Hold the board's <b>BOOT</b> button, press <b>RESET</b> while still holding BOOT, let go of both, and try again.</p>
