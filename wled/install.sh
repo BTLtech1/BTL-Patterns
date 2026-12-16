@@ -42,6 +42,11 @@ sed -i 's|Length: <input type="number" name="LC|Length (# of LEDs): <input title
 [ "$(grep -c 'Length (# of LEDs): <input' "$ui/settings_leds.htm")" = 2 ] || { echo "WLED's LED settings page has changed: fix the Length (# of LEDs) label in wled/install.sh"; exit 1; }
 echo "LED settings say Length (# of LEDs)"
 
+# The setup hotspot is "BTL WLED" (platformio_override.ini sets it). WLED's "settings erased" message names its
+# own hotspot, so give it the right name.
+sed -i 's|Connect to WLED-AP to setup again|Connect to the BTL WLED Wi-Fi to set it up again|' "$wled/wled00/set.cpp"
+grep -q "Connect to the BTL WLED Wi-Fi" "$wled/wled00/set.cpp" || { echo "WLED's settings-erased message has changed: fix the hotspot name in wled/install.sh"; exit 1; }
+
 # Settings help: a "?" after each setting with a plain-English note (wled/ui/help/<page>.js, shown by
 # wled/ui/settings-help.js). First make sure every note still has its setting on this WLED's pages.
 node "$here/ui/check-help.mjs" "$ui" > /dev/null || { node "$here/ui/check-help.mjs" "$ui" | grep -v "notes checked"; echo "Fix wled/ui/help for this WLED"; exit 1; }

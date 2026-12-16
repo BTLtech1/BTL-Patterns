@@ -61,6 +61,12 @@ those once by hand from the install page.
 The BTL builds set `WLED_REPO` to "unknown", which takes away WLED's own **Auto update** button: it would fetch
 plain WLED and the patterns would stop showing.
 
+## The setup hotspot
+
+When a BTL light can't reach a Wi-Fi network, it opens its own Wi-Fi called **BTL WLED** (WLED's is "WLED-AP"),
+password `wled1234`. Join it from a phone to set the light's Wi-Fi. A light that was set up before 0.3.7 keeps the
+hotspot name it already saved; change it under Config → WiFi Setup if you like.
+
 ## WLED's top bar: tips and the BTL build button
 
 The BTL builds add a short tip to each button along the top of WLED's main page (Power, Timer, Sync, Peek, Info,

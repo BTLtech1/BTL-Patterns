@@ -8,7 +8,7 @@ var BTL_HELP = [
 	["ETH", "Only for boards with a wired network socket. Leave at None for Wi-Fi boards."],
 	["D0", "The server the light asks to look up internet names. Leave it as it is."],
 	["CM", "A name for reaching the light: type http://name.local instead of its number. Works on computers and iPhones, not on every Android phone."],
-	["AS", "The name of the light's own setup hotspot. It appears when the light can't reach your Wi-Fi, so you can set it up from a phone."],
+	["AS", "The name of the light's own setup hotspot (BTL WLED unless you change it). It appears when the light can't reach your Wi-Fi, so you can set it up from a phone."],
 	["AH", "Hides the setup hotspot from Wi-Fi lists. You'd have to type its name to join it."],
 	["AP", "The setup hotspot's password, at least 8 characters. Empty means anyone nearby could join it and change the light."],
 	["AC", "The Wi-Fi channel the setup hotspot uses. Leave it as it is."],
