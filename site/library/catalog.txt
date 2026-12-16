@@ -98,8 +98,8 @@ Slow Breath (breathe)
 BTL Tetris (btl-tetris)
   https://btlstudios.org/patterns/#/p/btl-tetris
   Looks like: Coloured blocks fall one after another and stack up; matching blocks or full rows vanish and the stack drops down.
-  About: Blocks play Tetris by themselves on a matrix: pieces fall, turn and slide into place, full rows fade away, and the game starts over when the stack reaches the top. On a strip, bars in four colours drop and stack; once two more have landed on top of two matching bars, the match pops and everything above drops down.
-  Measured: fast, travels, leaves a trail, red, blue
+  About: Blocks play Tetris by themselves on a matrix: pieces fall, turn and slide into place, full rows fade away, and the game starts over when the stack reaches the top. On a strip, bars in four colours drop and stack; once two more have landed on top of two matching bars, the match pops and everything above drops down. Lower How well it plays and the stack climbs higher.
+  Measured: fast, travels, leaves a trail, changes colour, green, red, yellow, blue
   Tags: game, retro, rainbow
   Settings: Falling speed (rows a second); How well it plays; Colours; Colour (for One colour); Brightness
   File: https://btlstudios.org/patterns/library/btl-tetris.btlfx
