@@ -1,4 +1,4 @@
-/* btlfx {"btlfx": 1, "id": "btl-hourglass", "name": "BTL Hourglass", "version": "2.6.0", "author": "BTL",
+/* btlfx {"btlfx": 1, "id": "btl-hourglass", "name": "BTL Hourglass", "version": "2.6.1", "author": "BTL",
   "description": "A real hourglass: the sand starts piled at the far end and drips grain by grain to the other end, then it flips and runs back (on a ring it keeps going round). Every drip lands its own way (a plain drop, a slam that kicks the pile up, a soft landing or a hop). Each grain has its own palette colour and changes colour when it falls.",
   "looks": "A pile of many-coloured grains sits at one end; single grains drop off one at a time, fall along the strip, change colour and land in a growing pile at the other end.",
   "tags": ["sand", "particles", "calm"], "leds": 150,
@@ -144,7 +144,14 @@ function paint(s, led, t, v, add) {
   else if (m === 4) p += led / N;
   else if (m === 5) p += s.c + t * 0.12;
   if (params.flip && s.end === 0) p += 0.47;
-  if (add) addPalette(led, params.palette, p, v); else setPalette(led, params.palette, p, v);
+  // Like WLED: past the palette's last colour it blends back into the first (WLED's LINEARBLEND: over the last
+  // sixteenth, from the colour at 240 of 255 into the colour at 0), instead of jumping from one to the other.
+  const x = (p - Math.floor(p)) * 256;
+  if (x >= 240) {
+    const w = (x - 240) / 16;
+    if (add) addPalette(led, params.palette, 240 / 255, v * (1 - w)); else setPalette(led, params.palette, 240 / 255, v * (1 - w));
+    addPalette(led, params.palette, 0, v * w);
+  } else if (add) addPalette(led, params.palette, p, v); else setPalette(led, params.palette, p, v);
 }
 
 // ---------- On a matrix: a real 2D hourglass ----------

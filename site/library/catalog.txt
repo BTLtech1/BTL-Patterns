@@ -9,7 +9,7 @@ BTL Hourglass (btl-hourglass)
   https://btlstudios.org/patterns/#/p/btl-hourglass
   Looks like: A pile of many-coloured grains sits at one end; single grains drop off one at a time, fall along the strip, change colour and land in a growing pile at the other end.
   About: A real hourglass: the sand starts piled at the far end and drips grain by grain to the other end, then it flips and runs back (on a ring it keeps going round). Every drip lands its own way (a plain drop, a slam that kicks the pile up, a soft landing or a hop). Each grain has its own palette colour and changes colour when it falls.
-  Measured: sparkles, rainbow, green, blue, orange, red, yellow
+  Measured: sparkles, rainbow, green, blue, orange, yellow
   Tags: sand, particles, calm
   Settings: Time between drips; How much sand; Gravity; Colours; Palette; Colour shift; Change colour when it falls; Random drip types; Hop height; Pile brightness; Blur
   File: https://btlstudios.org/patterns/library/btl-hourglass.btlfx
