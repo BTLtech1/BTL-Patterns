@@ -1,4 +1,4 @@
-BTL pattern library: 14 light patterns and 23 toys for LED strips
+BTL pattern library: 14 light patterns and 24 toys for LED strips
 https://btlstudios.org/patterns/
 
 Each entry: name, link, what it looks like, what the checker saw, tags, settings.
@@ -247,3 +247,8 @@ Colour drop (colour-drop)
   https://btlstudios.org/patterns/#/t/colour-drop
   Looks like: Coloured bars fall one at a time onto a stack; a bar that lands on the same colour makes both vanish.
   How it plays: Bars of random lengths fall onto a stack. Turn to change the falling bar's colour: land it on the same colour and both pop. The second dial drops it faster
+
+Stacker (stacker)
+  https://btlstudios.org/patterns/#/t/stacker
+  Looks like: A coloured bar slides back and forth over a still bar; when it stops, the part hanging over fades away and a shorter bar starts sliding. Marks at the far end light up as you climb.
+  How it plays: A bar slides back and forth over the bar below. Press a key (or flick a dial) to stop it: only the part over the bar below stays. Each level is shorter and faster. Ten levels wins

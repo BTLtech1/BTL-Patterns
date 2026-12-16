@@ -33,6 +33,7 @@ enum class Mode : uint8_t {
   Matrix,   // plays by itself: green code rain. Bright pale-green heads fall along the strip leaving green trails that fade and flicker; the dials set speed and how many
   Finder,   // for setting up: one bright LED you move with the dial (1 LED a click; the other dial 10) and the page says its number; faint ticks every 10, brighter every 50
   Drop,     // colour drop: bars of random lengths fall onto a stack at LED 0; turn the dial to change the falling bar's colour; land it on the same colour and both pop, the rest drop down. The second dial drops it faster
+  Stacker,  // a bar slides back and forth over the bar below; press any key (or flick a dial) to stop it. Only the part over the bar below stays; each level is shorter and faster. Ten levels wins
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -192,6 +193,13 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   static constexpr float PM_UP_CLICK = 0.12f, PM_DOWN_CLICK = 0.04f;   // a click speeds him up three times as much as a click back slows him
   float pmPause = 0;                                          // seconds everything stands still after he eats a ghost
   float pmPush = 0;                                           // second dial: LEDs the ghost pack still has to lunge forward
+  // Stacker: the bar below is [stkLo, stkHi); the sliding bar starts at stkPos and is stkLen LEDs long
+  static const int STK_WIN = 10;
+  float stkLo = 0, stkHi = 0, stkPos = 0, stkLen = 0, stkV = 0, stkLen0 = 0;
+  int stkLevel = 0;
+  float stkCut = 0, stkCutLo = 0, stkCutHi = 0;    // the part that fell off: seconds left of its fade, and where it was
+  float stkEnd = 0; bool stkWon = false;           // the ending (a miss, or the top): seconds left of it
+  float stkWait = 0, stkGood = 0, stkDialQuiet = 9;   // a pause before the next bar; the glow of a perfect stop; seconds since a dial turned
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -231,6 +239,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Music) { musVol = musBass = musSwell = 0; musHue = musHueTo = 0; musWipe = 1; musAge = 99; musPunch = musGlow = 1; musClock = 0; musBeatOn = false; musBeatSec = 0.5f; musSinceBeat = 9; for (float& v : musSince) v = 9; }
     if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0;
       for (int s = 0; s < 2; s++) { iceOn[s] = false; iceReady[s] = 0; wallFirst[s] = wallLast[s] = -9; wallPushes[s] = 0; } pongChill = 0; }
+    if (m == Mode::Stacker) stackerNew();
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
@@ -242,8 +251,18 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // The pad's keys, for the games played on them: k = 0 is Key 1. While a mode that wantsKeys() plays, a key
+  // going down comes here (at once, not when it's let go) instead of doing the key's own action.
+  bool wantsKeys() const { return mode == Mode::Stacker; }
+  void key(int k) {
+    sinceInput = 0;
+    (void)k;
+    if (mode == Mode::Stacker) stackerStop();
+  }
+
   // clicks: already sign-corrected and accelerated by the caller
   void input(int clicks) {
+    if (mode == Mode::Stacker) { stackerDial(); return; }
     sinceInput = 0;
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
@@ -371,6 +390,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     } else if (mode == Mode::Finder && clicks) alt2 = clicks > 0;
   }
   void input2(int clicks) {
+    if (mode == Mode::Stacker) { stackerDial(); return; }
     sinceInput = 0;
     int ac = clicks < 0 ? -clicks : clicks;
     float hi = hiEnd();
@@ -1026,6 +1046,69 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // ---------- Stacker ----------
+  // The strip is the play field, with ten level marks above it at the far end. The bar below sits still; a bar
+  // of the same length slides back and forth over the whole field. Stop it: the part over the bar below stays
+  // and becomes the new bar below, the rest falls off. Each level the bar is a little shorter (even after a
+  // perfect stop) and faster. Miss the bar below completely and it's over; ten levels is the top.
+  int stkStep() const { int s = len / 30; return s < 2 ? 2 : s; }                  // LEDs per level mark
+  float stkField() const { float f = (float)(len - STK_WIN * stkStep() - 1); return f < 3 ? 3 : f; }
+  float stkSpeed() const { return stkField() * 0.5f * powf(1.13f, (float)stkLevel); }
+  void stackerNew() {
+    stkLevel = 0; stkEnd = 0; stkWon = false; stkCut = 0; stkGood = 0; stkDialQuiet = 9;
+    float f = stkField();
+    stkLen0 = f * 0.3f; if (stkLen0 < 3) stkLen0 = 3; if (stkLen0 > f) stkLen0 = f;
+    stkLo = (f - stkLen0) * 0.5f; stkHi = stkLo + stkLen0;                          // the floor: in the middle
+    stackerBar(stkLen0);
+  }
+  void stackerBar(float l) {                    // the next bar slides in from one end, the ends taking turns
+    float f = stkField();
+    stkLen = l < 1 ? 1 : l;
+    bool fromTop = stkLevel % 2 == 1;
+    stkPos = fromTop ? f - stkLen : 0;
+    stkV = (fromTop ? -1 : 1) * stkSpeed();
+    stkWait = 0.35f;
+  }
+  void stackerDial() {                          // a flick of a dial is one stop, however many clicks it turns
+    if (stkDialQuiet > 0.35f) stackerStop();
+    stkDialQuiet = 0;
+  }
+  void stackerStop() {
+    sinceInput = 0;
+    if (stkEnd > 0 || stkWait > 0) return;
+    float a = stkPos, b = stkPos + stkLen;
+    float over = (a < stkLo ? stkLo - a : 0) + (b > stkHi ? b - stkHi : 0);
+    if (over < 0.5f && stkLen <= stkHi - stkLo + 0.01f) {         // within half an LED: a perfect stop, nothing falls
+      if (a < stkLo) { b += stkLo - a; a = stkLo; }
+      if (b > stkHi) { a -= b - stkHi; b = stkHi; }
+      stkGood = 0.6f;
+    }
+    float lo = a > stkLo ? a : stkLo, hi = b < stkHi ? b : stkHi;
+    if (hi - lo < 0.6f) { stkCutLo = a; stkCutHi = b; stkCut = 0.6f; stkEnd = 2.0f; stkWon = false; return; }   // missed it: over
+    if (a < lo - 0.05f) { stkCutLo = a; stkCutHi = lo; stkCut = 0.6f; }   // what hung over falls off and fades
+    else if (b > hi + 0.05f) { stkCutLo = hi; stkCutHi = b; stkCut = 0.6f; }
+    stkLo = lo; stkHi = hi; stkLevel++;
+    if (stkLevel >= STK_WIN) { stkEnd = 4.0f; stkWon = true; return; }
+    float most = stkLen0 * (1.0f - 0.055f * stkLevel);                               // shorter each level, even when perfect
+    stackerBar(hi - lo < most ? hi - lo : most);
+  }
+  void stepStacker(float dt) {
+    stkDialQuiet += dt;
+    if (stkCut > 0) stkCut -= dt;
+    if (stkGood > 0) stkGood -= dt;
+    if (stkEnd > 0) { stkEnd -= dt; if (stkEnd <= 0) stackerNew(); return; }
+    if (stkWait > 0) { stkWait -= dt; return; }
+    float f = stkField(), room = f - stkLen;
+    if (room <= 0) { stkPos = 0; return; }
+    stkPos += stkV * dt;
+    for (int k = 0; k < 4 && (stkPos < 0 || stkPos > room); k++) {               // bounce off the ends of the field
+      if (stkPos < 0) { stkPos = -stkPos; stkV = fabsf(stkV); }
+      if (stkPos > room) { stkPos = 2 * room - stkPos; stkV = -fabsf(stkV); }
+    }
+    if (stkPos < 0) stkPos = 0;
+    if (stkPos > room) stkPos = room;
+  }
+
   // ---------- Colour drop ----------
   int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
   int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
@@ -1500,6 +1583,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::MusicBars:  stepBars(dt); return;
       case Mode::Pong:       stepPong(dt * 0.5f); stepPong(dt * 0.5f); return;
       case Mode::Drop:       stepDrop(dt); return;
+      case Mode::Stacker:    stepStacker(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -1559,6 +1643,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       }
       case Mode::Pong:     return sinceInput < 20.0f || pongWin > 0;                 // the game waits a while for you, then the toy ends
       case Mode::Drop:     return sinceInput < 30.0f || dropOver > 0;
+      case Mode::Stacker:  return sinceInput < 30.0f || stkEnd > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -1925,6 +2010,43 @@ inline void renderDrop(const Toy& t, uint8_t* px) {
   }
   if (t.dropFalling) bar((int)(t.dropPos + 0.5f), t.dropFallLen, DROPC[t.dropFallCol % 4], 1.0f * fade);
 }
+// Stacker: each level has its own colour, red at the bottom round to violet at the top. Nothing flashes: a
+// stop glows softly, what falls off fades, the ending fades.
+inline void renderStacker(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  auto hueOf = [](int level) { return (uint8_t)(level * 21); };
+  auto span = [&](float a, float b, RGB c, float v) {          // lights [a, b), the end LEDs in part
+    if (v <= 0) return;
+    if (v > 1) v = 1;
+    int i0 = (int)floorf(a), i1 = (int)ceilf(b);
+    for (int i = i0; i < i1; i++) {
+      if (i < 0 || i >= n) continue;
+      float lo = i < a ? a : (float)i, hi = i + 1 > b ? b : (float)(i + 1), k = (hi - lo) * v;
+      if (k <= 0) continue;
+      uint8_t* o = px + i * 3;
+      int r = o[0] + (int)(c.r * k), g = o[1] + (int)(c.g * k), bl = o[2] + (int)(c.b * k);
+      o[0] = (uint8_t)(r > 255 ? 255 : r); o[1] = (uint8_t)(g > 255 ? 255 : g); o[2] = (uint8_t)(bl > 255 ? 255 : bl);
+    }
+  };
+  float f = t.stkField(); int step = t.stkStep(), top = (int)f + 1;
+  if (t.stkEnd > 0 && t.stkWon) {                               // the top: a rainbow climbs the strip and fades
+    float age = 4.0f - t.stkEnd, reach = age / 1.5f * n, fade = t.stkEnd < 1.5f ? t.stkEnd / 1.5f : 1.0f;
+    for (int i = 0; i < n && i < reach; i++) { RGB c = hsv((uint8_t)(i * 255 / (n > 1 ? n : 1)), 200); span((float)i, (float)i + 1, c, fade); }
+    return;
+  }
+  float fade = (t.stkEnd > 0) ? t.stkEnd / 2.0f : 1.0f;        // a miss: everything fades out
+  for (int k = 0; k < Toy::STK_WIN; k++) {                      // the level marks: lit up to where you've climbed
+    float a = (float)(top + k * step), b = a + (step > 2 ? step - 1 : 1);
+    if (k < t.stkLevel) span(a, b, hsv(hueOf(k), 255), 0.55f * fade);
+    else span(a, b, RGB{255, 255, 255}, (k == t.stkLevel ? 0.10f : 0.04f) * fade);
+  }
+  int below = t.stkLevel > 0 ? t.stkLevel - 1 : -1;
+  RGB cb = below < 0 ? RGB{255, 255, 255} : hsv(hueOf(below), 255);
+  span(t.stkLo, t.stkHi, cb, (0.35f + (t.stkGood > 0 ? t.stkGood : 0)) * fade);
+  if (t.stkCut > 0) span(t.stkCutLo, t.stkCutHi, t.stkEnd > 0 ? RGB{255, 30, 0} : hsv(hueOf(t.stkLevel > 0 ? t.stkLevel - 1 : 0), 255), t.stkCut / 0.6f * 0.8f);
+  if (t.stkEnd <= 0) span(t.stkPos, t.stkPos + t.stkLen, hsv(hueOf(t.stkLevel), 255), t.stkWait > 0 ? 1.0f - t.stkWait / 0.35f * 0.7f : 1.0f);
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -2090,6 +2212,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::MusicBars:  renderBars(t, px); return;
     case Mode::Finder:     renderFinder(t, px); return;
     case Mode::Drop:       renderDrop(t, px); return;
+    case Mode::Stacker:    renderStacker(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;

@@ -631,6 +631,13 @@
    "kind": "play",
    "how": "Bars of random lengths fall onto a stack. Turn to change the falling bar's colour: land it on the same colour and both pop. The second dial drops it faster",
    "looks": "Coloured bars fall one at a time onto a stack; a bar that lands on the same colour makes both vanish."
+  },
+  {
+   "id": "stacker",
+   "name": "Stacker",
+   "kind": "play",
+   "how": "A bar slides back and forth over the bar below. Press a key (or flick a dial) to stop it: only the part over the bar below stays. Each level is shorter and faster. Ten levels wins",
+   "looks": "A coloured bar slides back and forth over a still bar; when it stops, the part hanging over fades away and a shorter bar starts sliding. Marks at the far end light up as you climb."
   }
  ]
 }
