@@ -538,7 +538,7 @@
    "id": "swarm",
    "name": "Swarm",
    "kind": "play",
-   "how": "Fireflies chase the dial position",
+   "how": "Fireflies chase the dial. The second dial splits off a blue cloud; keep the two together for 2 seconds and they are one again",
    "looks": "A handful of small glowing dots chase a point along the strip and cluster around it, like fireflies."
   },
   {

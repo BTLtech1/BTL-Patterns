@@ -19,7 +19,7 @@ enum class Mode : uint8_t {
   Bounce,   // LED 0 is the floor: turn to throw the ball up, it falls and bounces lower each time
   Campfire, // turn to stoke a fire at LED 0; it grows, crackles and dies down if you stop
   Rain,     // drops twinkle along the strip; the dial blows the wind left or right
-  Swarm,    // a cloud of fireflies chases the dial position
+  Swarm,    // a cloud of fireflies chases the dial position; the second dial splits off a blue cloud, and two clouds that sit together for 2 s are one again
   RainVsFire,// blue rain from one end, red fire from the other; the dial moves where they clash
   Toggle,   // draw & erase: every LED the cursor passes flips on/off, so going back over a trail erases it
   Laser,    // laser pointer: one red LED, no trail, darts where you turn it (cats chase it)
@@ -109,6 +109,9 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // The second dial (input2): a second player from the far end, or an extra setting, depending on the mode
   bool two = false;          // second dot/brush/cursor/swarm/launcher/fire is in play
+  float swarmGap = 99;       // Swarm: how far apart the two clouds' middles are, smoothed (they jiggle)
+  float swarmTogether = 0;   // Swarm: seconds the two clouds have sat on top of each other (2 s and they're one again)
+  bool swarmJoined = false;  // Swarm: they've been one again, so the second dial splits them off where they are
   float pos2 = 0, target2 = 0, prevPos2 = 0;
   int lastCell2 = 0; bool retracing2 = false;
   float anchor = 0;          // Spring: where the band is tied (it glides toward anchorTo, so the band swings along behind it)
@@ -225,7 +228,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     memset(parts, 0, sizeof(parts)); memset(heat, 0, sizeof(heat));
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
     front = target = pos;
-    two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false;
+    two = false; pos2 = target2 = prevPos2 = hiEnd(); lastCell2 = len - 1; retracing2 = false; swarmTogether = 0; swarmJoined = false; swarmGap = 99;
     anchor = anchorTo = center(); sinceStretch = 99; trailMul = gravMul = rate = beamMul = 1; beamWant = 6; fusHold = 0; pinCharge = 0; pinLock = pinGrow = 0; pinPlunge[0] = pinPlunge[1] = pinPlungeT[0] = pinPlungeT[1] = pinLaunch[0] = pinLaunch[1] = 0; fadeSec = fadeAcc = 0; alt2 = false; memset(cellLife, 0, sizeof(cellLife));
     if (m == Mode::Swing || m == Mode::Spring) { place(center()); front = target = pos; }
     if (m == Mode::Bounce) { place(0); }
@@ -468,6 +471,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Follow: case Mode::Swarm: case Mode::Toggle: {   // Draw & erase: an eraser head
         if (!two) {                              // the second player appears at the far end
           two = true; pos2 = target2 = prevPos2 = hi; lastCell2 = len - 1; retracing2 = false;
+          if (mode == Mode::Swarm && swarmJoined) { pos2 = target2 = prevPos2 = target; swarmTogether = 0; swarmGap = 99; }   // split off from the one cloud
           if (mode == Mode::Swarm)
             for (int i = 1; i < MAX_PARTS; i += 2) if (parts[i].live) parts[i].hue = (uint8_t)(150 + rand01() * 25);
         }
@@ -1516,8 +1520,17 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       if (q.pos < 0) { q.pos = 0; q.vel = -q.vel; }
       if (q.pos > hi) { q.pos = hi; q.vel = -q.vel; }
       q.phase += dt * (2.0f + (q.hue & 3));
+      if (!two && q.hue > 70) { int d = (int)(dt * 90) + 1, h = q.hue - d; q.hue = (uint8_t)(h < 52 + (idx * 7) % 18 ? 52 + (idx * 7) % 18 : h); }   // blue fades back to yellow
     }
     pos = target;
+    if (two) {                                   // the two clouds on top of each other for 2 s: they're one again
+      float a = 0, b = 0; int na = 0, nb = 0;
+      for (int idx = 0; idx < MAX_PARTS; idx++) if (parts[idx].live) { if (idx & 1) { b += parts[idx].pos; nb++; } else { a += parts[idx].pos; na++; } }
+      float near = len * 0.06f, k = dt / 0.5f; if (near < 3) near = 3; if (k > 1) k = 1;
+      if (na && nb) { float g = a / na - b / nb; swarmGap = swarmGap > 90 ? g : swarmGap + (g - swarmGap) * k; }
+      if (na && nb && fabsf(swarmGap) < near) swarmTogether += dt; else swarmTogether = 0;
+      if (swarmTogether >= 2.0f) { two = false; swarmJoined = true; swarmTogether = 0; target2 = target; }
+    }
   }
   void clash(uint8_t kind) {
     float c = center();

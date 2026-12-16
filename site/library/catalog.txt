@@ -181,7 +181,7 @@ Rain and wind (rain)
 Swarm (swarm)
   https://btlstudios.org/patterns/#/t/swarm
   Looks like: A handful of small glowing dots chase a point along the strip and cluster around it, like fireflies.
-  How it plays: Fireflies chase the dial position
+  How it plays: Fireflies chase the dial. The second dial splits off a blue cloud; keep the two together for 2 seconds and they are one again
 
 Rain vs Fire (rain-vs-fire)
   https://btlstudios.org/patterns/#/t/rain-vs-fire
