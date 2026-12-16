@@ -36,3 +36,8 @@ grep -q 'id="buttonBtl"' "$ui/index.htm" || sed -i "/<p class=\"tab-label\">PC M
 [ "$(grep -c 'data-tip=' "$ui/index.htm")" = 9 ] || { echo "Expected 9 top-bar tips in WLED's index.htm"; exit 1; }
 grep -q "BTL top-bar tips" "$ui/index.css" || cat "$here/ui/top-tips.css" >> "$ui/index.css"
 echo "Top-bar tips added to WLED's page"
+
+# LED settings: WLED calls the number of LEDs "Length", which reads like metres. Say "Number of LEDs".
+sed -i 's|Length: <input type="number" name="LC|Number of LEDs: <input title="How many LEDs are on this strip. Count them, or LEDs per metre × metres." type="number" name="LC|; s|Length: <input type="number" name="XC|Number of LEDs: <input type="number" name="XC|' "$ui/settings_leds.htm"
+[ "$(grep -c 'Number of LEDs: <input' "$ui/settings_leds.htm")" = 2 ] || { echo "WLED's LED settings page has changed: fix the Number of LEDs label in wled/install.sh"; exit 1; }
+echo "LED settings say Number of LEDs"

@@ -71,6 +71,9 @@ adds `wled/ui/top-tips.css` to `index.css` before the build (that file also make
 button at every screen width). If a newer WLED renames a button, the script stops with a message instead of
 building without it.
 
+On WLED's LED settings page, the script also renames "Length" (which reads like metres) to **Number of LEDs**,
+with a hover note on the main one. Same rule: if WLED changes that page, the script stops.
+
 ## Building it
 
 ```
