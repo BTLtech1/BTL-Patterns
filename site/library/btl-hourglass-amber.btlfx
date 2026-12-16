@@ -1,4 +1,4 @@
-/* btlfx {"btlfx": 1, "id": "btl-hourglass-amber", "name": "BTL Hourglass Amber", "version": "1.5.0", "author": "BTL", "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.",
+/* btlfx {"btlfx": 1, "id": "btl-hourglass-amber", "name": "BTL Hourglass Amber", "version": "1.6.0", "author": "BTL", "description": "The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.",
   "looks": "A pile of amber grains sits at one end; single grains drop off one at a time, fall along the strip and land in a growing pile at the other end.", "tags": ["sand", "particles", "calm", "amber", "warm"], "leds": 150,
   "params": [
     {"id": "interval", "label": "Time between drips", "min": 0.1, "max": 3, "default": 0.5, "step": 0.1, "unit": "s"},
@@ -9,7 +9,9 @@
     {"id": "shift", "label": "Colour shift", "min": 0, "max": 1, "default": 0.0, "step": 0.01},
     {"id": "flip", "label": "Change colour when it falls", "type": "toggle", "default": false},
     {"id": "variety", "label": "Random drip types", "type": "toggle", "default": true},
-    {"id": "hop", "label": "Hop height", "min": 1, "max": 3.5, "default": 1.5, "step": 0.1, "unit": "× a bounce"}
+    {"id": "hop", "label": "Hop height", "min": 1, "max": 3.5, "default": 1.5, "step": 0.1, "unit": "× a bounce"},
+    {"id": "pile", "label": "Pile brightness", "min": 0.3, "max": 1, "default": 1, "step": 0.05},
+    {"id": "blur", "label": "Blur", "min": 0, "max": 0.9, "default": 0.3, "step": 0.05}
   ]} */
 
 // Two piles: ends[0] sits at LED 0, ends[1] at the last LED. Element k of a pile is k LEDs in from
@@ -104,20 +106,31 @@ function render(dt, t) {
     }
   }
 
-  clear();
+  // Blur: what was drawn last frame fades instead of going black, so moving grains leave a short trail
+  // (like WLED's Blur slider). Same trail at any frame rate.
+  if (params.blur > 0) fade(Math.pow(params.blur, dt * 60)); else clear();
   for (let e = 0; e < 2; e++) {
     const pile = ends[e];
     for (let k = 0; k < pile.length; k++) {
       const s = pile[k];
       s.glow *= 0.92;
-      paint(s, ledOf(e, k), t, 0.55 + 0.15 * noise(s.j * 0.61) + s.glow * 0.3);
+      paint(s, ledOf(e, k), t, pileV(s));
     }
   }
-  for (const s of flying) paint(s, d === 0 ? Math.round(s.u) : N - 1 - Math.round(s.u), t, 1);
+  // a falling grain shares its light between the two LEDs it's between, so it glides instead of hopping
+  for (const s of flying) {
+    const x = d === 0 ? s.u : N - 1 - s.u, i = Math.floor(x), f = x - i;
+    if (i >= 0 && i < N) paint(s, i, t, 1 - f, true);
+    if (i + 1 >= 0 && i + 1 < N && f > 0) paint(s, i + 1, t, f, true);
+  }
 }
 
 // Colour modes follow WLED's PS Hourglass "Color" slider.
-function paint(s, led, t, v) {
+// A piled grain's brightness: "Pile brightness", a little texture, and a flash when it lands.
+function pileV(s) { return Math.min(1, params.pile * (0.85 + 0.15 * noise(s.j * 0.61)) + s.glow * 0.3); }
+
+// add: light added to what's there (a grain between two LEDs, over a fading trail) instead of replacing it
+function paint(s, led, t, v, add) {
   if (rot) led = (led + rot) % N;
   let p = params.shift;
   const m = params.colors;
@@ -127,7 +140,7 @@ function paint(s, led, t, v) {
   else if (m === 4) p += led / N;
   else if (m === 5) p += s.c + t * 0.12;
   if (params.flip && s.end === 0) p += 0.47;
-  setPalette(led, params.palette, p, v);
+  if (add) addPalette(led, params.palette, p, v); else setPalette(led, params.palette, p, v);
 }
 
 // ---------- On a matrix: a real 2D hourglass ----------
@@ -207,7 +220,7 @@ function render2D(dt, t) {
     const s = G.cells[k];
     if (!s) continue;
     s.glow *= 0.92;
-    paint(s, G.at[k], t, s.mv ? 1 : 0.55 + 0.15 * noise(s.j * 0.61) + s.glow * 0.3);
+    paint(s, G.at[k], t, s.mv ? 1 : pileV(s));
   }
 }
 
@@ -275,7 +288,7 @@ function renderShelves(dt, t) {
       s.x += (s.tx - s.x) * ease;
       s.glow *= 0.92;
       const led = S.at[r][Math.max(S.lo, Math.min(S.hi, Math.round(s.x)))];
-      if (led >= 0) paint(s, led, t, 0.55 + 0.15 * noise(s.j * 0.61) + s.glow * 0.3);
+      if (led >= 0) paint(s, led, t, pileV(s));
     }
   }
   // a falling grain glows briefly on the middle shelf as it passes (a soft bump, about 0.2 s, no flash)
