@@ -11,7 +11,7 @@ BTL Hourglass (btl-hourglass)
   About: A real hourglass: the sand starts piled at the far end and drips grain by grain to the other end, then it flips and runs back (on a ring it keeps going round). Every drip lands its own way (a plain drop, a slam that kicks the pile up, a soft landing or a hop). Each grain has its own palette colour and changes colour when it falls.
   Measured: sparkles, rainbow, green, blue, orange, red, yellow
   Tags: sand, particles, calm
-  Settings: Time between drips; How much sand; Gravity; Colours; Palette; Colour shift; Change colour when it falls; Random drip types; Bounce height
+  Settings: Time between drips; How much sand; Gravity; Colours; Palette; Colour shift; Change colour when it falls; Random drip types; Hop height
   File: https://btlstudios.org/patterns/library/btl-hourglass.btlfx
 
 BTL Hourglass Amber (btl-hourglass-amber)
@@ -20,7 +20,7 @@ BTL Hourglass Amber (btl-hourglass-amber)
   About: The BTL Hourglass in warm amber sand only: grains in slightly different amber shades drip from one end to the other, then it flips. Same random drips as the colour version.
   Measured: sparkles, orange
   Tags: sand, particles, calm, amber, warm
-  Settings: Time between drips; How much sand; Gravity; Colours; Palette; Colour shift; Change colour when it falls; Random drip types; Bounce height
+  Settings: Time between drips; How much sand; Gravity; Colours; Palette; Colour shift; Change colour when it falls; Random drip types; Hop height
   File: https://btlstudios.org/patterns/library/btl-hourglass-amber.btlfx
 
 Amber Ember (amber-ember)
