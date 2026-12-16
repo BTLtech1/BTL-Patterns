@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.23.4";
+  const APP_VERSION = "0.23.5";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -1027,12 +1027,27 @@
       if (!r.ok) { toast("This pattern didn't pass its checks, so it can't go on your lights."); return; }
       if (r.flashing && !lightsArmed) { lightsArmed = true; lightsBtn.textContent = "Contains flashing: tap again to play it on your lights"; return; }
       lightsArmed = false; lightsBtn.textContent = "Play on my lights";
-      const route = opts.origin === "library" ? "/p/" + meta.id : "/s/" + await BT.encodeShare(opts.text);
+      const route = await routeNow();
       openOnPad("patterns" + route + (r.flashing ? "&ok" : ""));
     } }, "Play on my lights");
     // Keep it on the pad: the pattern is turned into board code (site/board/btlc.mjs) and stored on the
     // BTL Macropad, which then plays it by itself (no page open). Patterns that break the board rules
     // (docs/BOARDS.md) say which line, and can still play through the page.
+    // Where the pad or light fetches this pattern from. With the settings as they came, the library copy
+    // ("/p/<id>"). Changed on this page: the pattern itself, with these settings written in as its defaults (the
+    // same kind of link as Copy share link), because the pad and the light build what they fetch, not this page.
+    const withSettings = () => {
+      const m = /^\/\*\s*btlfx\s*([\s\S]*?)\*\//.exec(opts.text);
+      const head = JSON.parse(m[1]);
+      for (const q of head.params || []) if (q.id in params) q.default = params[q.id];
+      return "/* btlfx " + JSON.stringify(head) + " */" + opts.text.slice(m[0].length);
+    };
+    const routeNow = async () => {
+      const def = BT.defaultParams(meta);
+      const changed = (meta.params || []).some(q => q.id in params && params[q.id] !== def[q.id]);
+      if (opts.origin === "library" && !changed) return "/p/" + meta.id;
+      return "/s/" + await BT.encodeShare(changed ? withSettings() : opts.text);
+    };
     const boardBuild = async () => {
       const r = await fullCheck;
       if (!r.ok) throw new Error("This pattern didn't pass its checks, so it can't go on a board.");
@@ -1048,7 +1063,7 @@
         const { r } = await boardBuild();
         if (r.flashing && !saveArmed) { saveArmed = true; saveBtn.textContent = "Contains flashing: tap again to save it to your pad"; return; }
         saveArmed = false; saveBtn.textContent = "Save to my pad";
-        const route = opts.origin === "library" ? "/p/" + meta.id : "/s/" + await BT.encodeShare(opts.text);
+        const route = await routeNow();
         openOnPad("save" + route + (r.flashing ? "&ok" : ""));
       } catch (e) { toast(e.message); log("warn", "Save to pad: " + e.message); }
     } }, "Save to my pad");
@@ -1058,7 +1073,7 @@
         const { r } = await boardBuild();
         if (r.flashing && !wledArmed) { wledArmed = true; wledBtn.textContent = "Contains flashing: tap again to send it to your light"; return; }
         wledArmed = false; wledBtn.textContent = "Send to my WLED light";
-        const route = opts.origin === "library" ? "/p/" + meta.id : "/s/" + await BT.encodeShare(opts.text);
+        const route = await routeNow();
         openOnWled("add" + route + (r.flashing ? "&ok" : ""));
       } catch (e) { toast(e.message); log("warn", "Send to WLED: " + e.message); }
     } }, "Send to my WLED light");
