@@ -59,6 +59,9 @@
     turn(n) { if (n) this.T.turn(n | 0); }
     turn2(n) { if (n) this.T.turn2(n | 0); }
     click2() { return this.T.click2(); }
+    // The pad's keys (k = 0 is Key 1), for the games played on them; an older toys.wasm has no keys
+    key(k) { if (this.T.key) this.T.key(k | 0); }
+    wantsKeys() { return !!(this.T.wants_keys && this.T.wants_keys()); }
     hasAlt() { return !!this.T.has_alt(); }
     // One frame: returns a fresh copy of the RGB bytes (N * 3)
     step(dt) {

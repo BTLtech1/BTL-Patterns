@@ -1,6 +1,6 @@
 // BTL Macropad light toys, built for the browser: the pad's own toy code (toy_logic.h, copied from
 // btl-macropad by tools/build-toys.sh), so every toy on the website behaves exactly like on a real strip.
-// The page calls these: init(mode, leds, seed), turn(clicks), turn2(clicks), click2(), step(dt) -> frame().
+// The page calls these: init(mode, leds, seed), turn(clicks), turn2(clicks), click2(), key(k), step(dt) -> frame().
 #include "toy_logic.h"
 
 extern "C" void* memset(void* d, int c, size_t n) { unsigned char* p = (unsigned char*)d; while (n--) *p++ = (unsigned char)c; return d; }
@@ -26,6 +26,9 @@ EXPORT(moving) int moving() { return game.moving() ? 1 : 0; }
 EXPORT(mode_count) int mode_count() { return (int)toy::Mode::Count; }
 EXPORT(offered) int offered(int m) { return toy::offered((toy::Mode)m) ? 1 : 0; }
 EXPORT(has_alt) int has_alt() { return game.hasAlt() ? 1 : 0; }
+// The pad's keys (k = 0 is Key 1), for the games played on them
+EXPORT(key) void key(int k) { game.key(k); }
+EXPORT(wants_keys) int wants_keys() { return game.wantsKeys() ? 1 : 0; }
 // The music toys normally hear the BTL Music app; on the website they get a demo beat from the page.
 EXPORT(music_levels) void music_levels(float volume, float bass, float swell, int hue) { game.musicLevels(volume, bass, swell, (uint8_t)hue); }
 EXPORT(music_hit) void music_hit(float kick, float clap, float hat, float note, float change) { game.musicHit(kick, clap, hat, note, change); }

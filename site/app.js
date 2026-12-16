@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.23.6";
+  const APP_VERSION = "0.24.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -1242,7 +1242,21 @@
     const canvas = h("canvas", { class: "toycanvas", "aria-label": t.name + " on a virtual strip", role: "img" });
     const ledsSel = h("select", { "aria-label": "LEDs" }, [60, 120, 150, 300].map(n => h("option", { value: n, selected: n === (prefs.toyLeds || 150) }, n + " LEDs")));
     let pl = null;
-    const start = async () => { if (pl) pl.stop(); pl = new ToyPlayer(canvas, await BTLToys.create(t.mode, +ledsSel.value), false); paintAlt(); };
+    const start = async () => { if (pl) pl.stop(); pl = new ToyPlayer(canvas, await BTLToys.create(t.mode, +ledsSel.value), false); paintAlt(); paintKeys(); };
+    // Games played on the pad's keys: a button for each key they use, and the number keys 1 to 9 (Space is Key 1).
+    // A key counts the moment it goes down, like on the pad.
+    const nKeys = Math.max(0, Math.min(9, t.keys | 0));
+    const keyRow = h("div", { class: "keyrow", hidden: true }, Array.from({ length: nKeys }, (_, k) =>
+      h("button", { class: "btn", type: "button", onpointerdown: e => { e.preventDefault(); if (pl) pl.toy.key(k); } }, "Key " + (k + 1))));
+    const paintKeys = () => { keyRow.hidden = !(nKeys && pl && pl.toy.wantsKeys()); };
+    const onKey = e => {
+      if (!canvas.isConnected) { removeEventListener("keydown", onKey); return; }
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+      const k = e.key === " " ? 0 : /^[1-9]$/.test(e.key) ? +e.key - 1 : -1;
+      if (k < 0 || !nKeys || !pl || !pl.toy.wantsKeys()) return;
+      e.preventDefault(); pl.toy.key(k);
+    };
+    addEventListener("keydown", onKey);
     ledsSel.onchange = () => { prefs.toyLeds = +ledsSel.value; savePrefs(); start(); };
     const altBtn = h("button", { class: "btn", type: "button", onclick: () => { if (pl) { const r = pl.toy.click2(); toast(r === 2 ? "Second dial: switched" : "Second dial: back"); } } }, "Click the second dial");
     const paintAlt = () => { altBtn.hidden = !(pl && pl.toy.hasAlt()); };
@@ -1250,7 +1264,7 @@
     put(app, h("p", {}, h("a", { href: "#/toys" }, "← All the toys")),
       h("div", { class: "detail" },
         h("div", { class: "stage" }, canvas,
-          h("div", { class: "toybar" }, knob("Toy dial", n => pl && pl.toy.turn(n)), knob("Second dial", n => pl && pl.toy.turn2(n)),
+          h("div", { class: "toybar" }, knob("Toy dial", n => pl && pl.toy.turn(n)), knob("Second dial", n => pl && pl.toy.turn2(n)), keyRow,
             h("div", { class: "actions" }, altBtn, h("button", { class: "btn", type: "button", onclick: start }, "Start again"), ledsSel, toyStar(t),
               t.kind === "music" ? h("label", { class: "muted", style: "display:flex;gap:6px;align-items:center;font-size:14px" }, "Sound",
                 h("select", { "data-sound": "1", "aria-label": "Sound", onchange: async e => { e.target.value = await setAudioMode(e.target.value); } },

@@ -142,6 +142,9 @@ ul.cautions li{color:var(--warn)}
 .toybar{display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:12px;border-top:1px solid var(--line)}
 .toybar .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
 .toybar .actions .btn{margin-left:0}
+.toybar .keyrow{display:flex;flex-wrap:wrap;gap:6px}
+.toybar .keyrow[hidden]{display:none}
+.toybar .keyrow .btn{min-width:64px;touch-action:manipulation;user-select:none}
 .knobbox{display:flex;flex-direction:column;align-items:center;gap:4px}
 .knob{--rot:0deg;width:84px;height:84px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#2a2e34,#15171a);border:1px solid var(--line);position:relative;touch-action:none;cursor:grab;transform:rotate(var(--rot))}
 .knob:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
