@@ -38,6 +38,7 @@ enum class Mode : uint8_t {
   Rhythm,   // coloured notes slide down the strip to a glowing zone at LED 0; press the matching key (Keys 1-4, the Simon colours) as each one lands. Five misses ends it; 64 notes wins. With the BTL Music app playing, the notes land on the music's beat
   Breakout, // bricks at the far end, a paddle near LED 0 that sits where the dial puts it. Turn up into the ball as it comes down to hit it back (a still paddle lets it through); each hit on the bricks knocks one out. Three balls, five walls
   Invaders, // enemies creep down the strip from the far end toward your cannon at LED 0; any key (or a flick of a dial) fires a shot up the strip. Red ones take one hit, orange ones run, pink ones take two. Five waves wins; three that reach you ends it
+  Missile,  // missile command: your base is in the middle, missiles come in from both ends. The toy dial aims the left side, the second dial the right (until it's turned, the toy dial aims both); stop turning and a shot flies out and bursts there. Keys 1 and 2 fire too. Five waves wins; three hits ends it
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -239,6 +240,18 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float invCool = 0, invSpawn = 0, invPause = 0, invEnd = 0, invHurt = 0, invDialQuiet = 9;
   int invWave = 0, invLeft = 0, invLives = INV_LIVES;
   bool invWon = false;
+  // Missile command: the missiles coming in, your shots (flying out, then bursting), each side's aim, and the game.
+  // (The pops of missiles hit use invPop*, like Invaders.)
+  struct Shell { float x, v; bool live; };
+  struct McShot { float x, to, t; uint8_t st; };    // st: 0 free, 1 flying out to `to`, 2 bursting (t seconds in)
+  static const int MC_SHELLS = 16, MC_SHOTS = 4, MC_LIVES = 3, MC_WAVES = 5;
+  Shell mcM[MC_SHELLS] = {};
+  McShot mcS[MC_SHOTS] = {};
+  float mcAim[2] = {0, 0}, mcAimTo[2] = {0, 0}, mcRest[2] = {9, 9}, mcCool[2] = {0, 0};
+  bool mcArmed[2] = {false, false};                 // that side's aim moved since its last shot: it fires when the dial rests
+  float mcSpawn = 0, mcPause = 0, mcEnd = 0, mcHurt = 0;
+  int mcWave = 0, mcLeft = 0, mcLives = MC_LIVES;
+  bool mcWon = false;
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -282,6 +295,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Simon) simonNew();
     if (m == Mode::Breakout) breakoutNew();
     if (m == Mode::Invaders) invadersNew();
+    if (m == Mode::Missile) missileNew();
     if (m == Mode::Rhythm) { musBeatOn = false; musAge = 99; musBeatSec = 0.5f; rhyBeatAt = -99; rhythmNew(); }
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
@@ -296,7 +310,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // The pad's keys, for the games played on them: k = 0 is Key 1. While a mode that wantsKeys() plays, a key
   // going down comes here (at once, not when it's let go) instead of doing the key's own action.
-  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon || mode == Mode::Rhythm || mode == Mode::Invaders; }
+  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon || mode == Mode::Rhythm || mode == Mode::Invaders || mode == Mode::Missile; }
   void key(int k) {
     sinceInput = 0;
     (void)k;
@@ -304,6 +318,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Simon) simonKey(k < 0 ? 0 : k % 4);
     if (mode == Mode::Rhythm) rhythmKey(k < 0 ? 0 : k % 4);
     if (mode == Mode::Invaders) invadersFire();
+    if (mode == Mode::Missile) missileFire(two ? (k < 0 ? 0 : k % 2) : 0);   // Key 1 the left side, Key 2 the right
   }
 
   // clicks: already sign-corrected and accelerated by the caller
@@ -313,6 +328,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Rhythm) return;           // played on the keys only
     if (mode == Mode::Breakout) { breakoutTurn(clicks); return; }
     if (mode == Mode::Invaders) { invadersDial(); return; }   // a flick fires, for a pad with no keys
+    if (mode == Mode::Missile) { missileTurn(0, clicks); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
       case Mode::Matrix: {                      // how fast the code falls, the drops already falling included
@@ -444,6 +460,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Rhythm) return;
     if (mode == Mode::Breakout) { breakoutTurn(clicks); return; }   // either dial moves the paddle
     if (mode == Mode::Invaders) { invadersDial(); return; }
+    if (mode == Mode::Missile) { missileTurn(1, clicks); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     float hi = hiEnd();
     auto scale = [&](float& v, float perClick, float lo, float top) {
@@ -1428,6 +1445,101 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // ---------- Missile command ----------
+  // The base is in the middle: 2 x lives + 1 LEDs, so it shrinks with each hit. Missiles come in from both ends,
+  // one at a time, and fly at it. Each side has an aim: turn its dial to move it, stop, and a shot flies out from
+  // the base to the aim and bursts there (or press Key 1 / Key 2). A burst grows, holds and fades in under a
+  // second; any missile inside it is gone. Each side fires at most every 0.6 s. Until the second dial is turned,
+  // the toy dial's aim covers the whole strip. Five waves, each bigger and faster.
+  float mcMid() const { return (len - 1) * 0.5f; }
+  float mcBase() const { return mcLives + 0.5f; }                                    // half the base's width
+  float mcR() const { float r = len / 25.0f; return r < 1.5f ? 1.5f : (r > 10 ? 10 : r); }   // a burst's biggest radius
+  void missileNew() {
+    for (auto& m : mcM) m = Shell{0, 0, false};
+    for (auto& q : mcS) q = McShot{0, 0, 0, 0};
+    for (int i = 0; i < INV_POPS; i++) invPopT[i] = 0;
+    mcWave = 0; mcLives = MC_LIVES; mcEnd = 0; mcWon = false; mcHurt = 0;   // (a second player who joined stays in)
+    float c = mcMid();
+    for (int s2 = 0; s2 < 2; s2++) { mcAim[s2] = mcAimTo[s2] = s2 ? c + (len - 1 - c) * 0.5f : c * 0.5f; mcRest[s2] = 9; mcCool[s2] = 0; mcArmed[s2] = false; }
+    missileWave();
+  }
+  void missileWave() { mcLeft = 6 + 3 * mcWave; mcSpawn = 1.5f; mcPause = 0; }
+  void missileTurn(int side, int clicks) {
+    if (side == 1 && !two) { two = true; mcArmed[1] = false; if (mcAimTo[0] > mcMid()) mcAimTo[0] = mcMid() - mcBase() - 1; }   // the right side gets its own dial
+    if (mcEnd > 0) return;
+    float c = mcMid(), lo, hi;
+    if (!two) { lo = 0; hi = (float)(len - 1); }
+    else if (side == 0) { lo = 0; hi = c - mcBase() - 1; }
+    else { lo = c + mcBase() + 1; hi = (float)(len - 1); }
+    if (hi < lo) hi = lo;
+    mcAimTo[side] += (side ? -clicks : clicks) * stride();                              // up = in toward the base, from either end
+    if (mcAimTo[side] < lo) mcAimTo[side] = lo;
+    if (mcAimTo[side] > hi) mcAimTo[side] = hi;
+    mcRest[side] = 0; mcArmed[side] = true;
+  }
+  void missileFire(int side) {
+    if (mcEnd > 0 || mcCool[side] > 0) return;
+    for (auto& q : mcS) if (q.st == 0) {
+      float c = mcMid(), to = mcAim[side];
+      q = McShot{to < c ? c - mcBase() : c + mcBase(), to, 0, 1};
+      mcCool[side] = 0.6f; mcArmed[side] = false;
+      return;
+    }
+  }
+  float mcRadius(const McShot& q) const {                                              // grows 0.25 s, holds 0.25 s, shrinks 0.4 s
+    if (q.st != 2) return 0;
+    float R = mcR();
+    if (q.t < 0.25f) return R * q.t / 0.25f;
+    if (q.t < 0.5f) return R;
+    return q.t < 0.9f ? R * (0.9f - q.t) / 0.4f : 0;
+  }
+  void stepMissile(float dt) {
+    for (int s2 = 0; s2 < 2; s2++) {
+      if (mcCool[s2] > 0) mcCool[s2] -= dt;
+      mcRest[s2] += dt;
+      float k = dt * 20.0f; if (k > 1) k = 1;
+      mcAim[s2] += (mcAimTo[s2] - mcAim[s2]) * k;
+    }
+    if (mcHurt > 0) mcHurt -= dt;
+    for (int i = 0; i < INV_POPS; i++) if (invPopT[i] > 0) invPopT[i] -= dt;
+    if (mcEnd > 0) { mcEnd -= dt; if (mcEnd <= 0) missileNew(); return; }
+    for (int s2 = 0; s2 < (two ? 2 : 1); s2++)                                           // a dial that's come to rest fires
+      if (mcArmed[s2] && mcRest[s2] > 0.3f && mcCool[s2] <= 0) missileFire(s2);
+    float c = mcMid();
+    for (auto& q : mcS) {
+      if (q.st == 1) {
+        float sp = len / 1.2f * dt, d = q.to - q.x;
+        if (fabsf(d) <= sp) { q.x = q.to; q.st = 2; q.t = 0; } else q.x += d > 0 ? sp : -sp;
+      } else if (q.st == 2) { q.t += dt; if (q.t >= 0.9f) q.st = 0; }
+    }
+    for (auto& m : mcM) {
+      if (!m.live) continue;
+      m.x += m.v * dt;
+      for (auto& q : mcS) if (q.st == 2 && fabsf(m.x - q.x) <= mcRadius(q) + 0.5f) { m.live = false; invadersPop(m.x, 0); break; }
+      if (m.live && fabsf(m.x - c) <= mcBase()) {                                          // it hit the base
+        m.live = false; mcHurt = 0.6f; invadersPop(m.x, 4);
+        if (--mcLives <= 0) { mcEnd = 2.5f; mcWon = false; return; }
+      }
+    }
+    if (mcPause > 0) { mcPause -= dt; if (mcPause <= 0) missileWave(); return; }
+    if (mcLeft > 0 && (mcSpawn -= dt) <= 0) {
+      for (auto& m : mcM) if (!m.live) {
+        bool fromTop = rand01() < 0.5f;
+        float sp = c / (9.0f - 1.0f * mcWave) * (mcWave >= 3 && rand01() < 0.25f ? 1.4f : 1.0f);   // half the strip in 9 s, less each wave; some fast
+        m = Shell{fromTop ? (float)(len - 1) : 0.0f, fromTop ? -sp : sp, true};
+        mcLeft--;
+        break;
+      }
+      float gap = 2.0f - 0.25f * mcWave; if (gap < 0.8f) gap = 0.8f;
+      mcSpawn = gap * (0.7f + 0.6f * rand01());
+    }
+    bool any = false; for (auto& m : mcM) any = any || m.live;
+    if (!any && mcLeft == 0) {
+      if (++mcWave >= MC_WAVES) { mcEnd = 4.0f; mcWon = true; return; }
+      mcPause = 1.5f;
+    }
+  }
+
   // ---------- Colour drop ----------
   int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
   int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
@@ -1916,6 +2028,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Rhythm:     stepRhythm(dt); return;
       case Mode::Breakout:   stepBreakout(dt); return;
       case Mode::Invaders:   stepInvaders(dt); return;
+      case Mode::Missile:    stepMissile(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -1980,6 +2093,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Rhythm:   return sinceInput < 30.0f || rhyEnd > 0;
       case Mode::Breakout: return sinceInput < 30.0f || brkEnd > 0;
       case Mode::Invaders: return sinceInput < 30.0f || invEnd > 0;
+      case Mode::Missile:  return sinceInput < 30.0f || mcEnd > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -2542,6 +2656,55 @@ inline void renderInvaders(const Toy& t, uint8_t* px) {
   RGB gun = t.invHurt > 0 ? RGB{255, 40, 0} : (t.invPause > 0 ? RGB{40, 255, 60} : RGB{80, 160, 255});
   span(0, t.invGun(), gun, (t.invCool > 0.2f ? 0.9f : 0.45f) * fade);
 }
+// Missile command: the base teal in the middle (soft red when hit, soft green between waves); each side's aim a
+// faint dot (blue left, pink right), brighter while it's about to fire; missiles red with a fading trail back
+// toward the end they came from; shots pale yellow; bursts warm white, soft-edged; a missile hit is an orange puff.
+inline void renderMissile(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  auto span = [&](float a, float b, RGB c, float v) {
+    if (v <= 0) return;
+    if (v > 1) v = 1;
+    int i0 = (int)floorf(a), i1 = (int)ceilf(b);
+    for (int i = i0; i < i1; i++) {
+      if (i < 0 || i >= n) continue;
+      float lo = i < a ? a : (float)i, hi = i + 1 > b ? b : (float)(i + 1), k = (hi - lo) * v;
+      if (k <= 0) continue;
+      uint8_t* o = px + i * 3;
+      int r = o[0] + (int)(c.r * k), g = o[1] + (int)(c.g * k), bl = o[2] + (int)(c.b * k);
+      o[0] = (uint8_t)(r > 255 ? 255 : r); o[1] = (uint8_t)(g > 255 ? 255 : g); o[2] = (uint8_t)(bl > 255 ? 255 : bl);
+    }
+  };
+  if (t.mcEnd > 0 && t.mcWon) {
+    float age = 4.0f - t.mcEnd, reach = age / 1.5f * n * 0.5f, f = t.mcEnd < 1.5f ? t.mcEnd / 1.5f : 1.0f, c = t.mcMid();
+    for (int i = 0; i < n; i++) if (fabsf(i - c) < reach) span((float)i, (float)i + 1, hsv((uint8_t)(fabsf(i - c) * 255 / (c > 1 ? c : 1)), 200), f);   // a rainbow from the middle out
+    return;
+  }
+  float fade = t.mcEnd > 0 ? t.mcEnd / 2.5f : 1.0f, c = t.mcMid(), b = t.mcBase();
+  RGB base = t.mcHurt > 0 ? RGB{255, 40, 0} : (t.mcPause > 0 ? RGB{40, 255, 60} : RGB{0, 200, 160});
+  span(c - b + 0.5f, c + b + 0.5f, base, 0.5f * fade);
+  if (t.mcEnd <= 0) for (int s2 = 0; s2 < (t.two ? 2 : 1); s2++) {
+    RGB ac = s2 ? RGB{255, 80, 200} : RGB{80, 160, 255};
+    float v = t.mcArmed[s2] && t.mcCool[s2] <= 0 ? 0.45f : 0.2f;
+    span(t.mcAim[s2], t.mcAim[s2] + 1, ac, v);
+  }
+  float tl = n / 25.0f; if (tl < 2) tl = 2;
+  for (auto& m : t.mcM) if (m.live) {
+    float back = m.v > 0 ? -1.0f : 1.0f;
+    for (int j = 1; j <= (int)tl; j++) span(m.x + back * j, m.x + back * j + 1, RGB{255, 20, 0}, 0.35f * (1.0f - (float)j / (tl + 1)) * fade);
+    span(m.x, m.x + 1, RGB{255, 30, 0}, 0.9f * fade);
+  }
+  for (auto& q : t.mcS) {
+    if (q.st == 1) span(q.x, q.x + 1, RGB{255, 240, 160}, 0.8f);
+    if (q.st == 2) { float r = t.mcRadius(q), v = q.t < 0.5f ? 0.7f : 0.7f * (0.9f - q.t) / 0.4f;
+      span(q.x - r + 0.5f, q.x + r + 0.5f, RGB{255, 190, 120}, v); }
+  }
+  float w = 1;
+  for (int i = 0; i < Toy::INV_POPS; i++) if (t.invPopT[i] > 0) {
+    float k = t.invPopT[i] / 0.35f, r = w * 0.5f + (1 - k) * 2;
+    span(t.invPopX[i] - r, t.invPopX[i] + w + r, t.invPopK[i] == 4 ? RGB{255, 30, 0} : RGB{255, 140, 20}, 0.6f * k);
+  }
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -2712,6 +2875,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Rhythm:     renderRhythm(t, px); return;
     case Mode::Breakout:   renderBreakout(t, px); return;
     case Mode::Invaders:   renderInvaders(t, px); return;
+    case Mode::Missile:    renderMissile(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
