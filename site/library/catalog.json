@@ -659,6 +659,13 @@
    "kind": "play",
    "how": "The dial moves the paddle at the near end, and it stays where you put it. As the ball comes down, turn up into it to hit it back: a still paddle lets it through. The harder the swing, the faster it flies. Each trip up knocks out a brick. Clear five walls to win; you have three balls",
    "looks": "Rainbow bricks fill the far end of the strip; a warm white ball flies back and forth between them and a pale paddle near the start, and each time it reaches the bricks the lowest one fades away."
+  },
+  {
+   "id": "invaders",
+   "name": "Invaders",
+   "kind": "play",
+   "how": "Enemies creep down the strip toward your cannon at the start. Press a key (or flick a dial) to fire up the strip. Red ones take one hit, orange ones are fast, pink ones take two. Beat five waves to win; three that reach you ends it",
+   "looks": "Red, orange and pink dots creep down the strip toward a pale blue block at the start; pale yellow shots fly up to meet them and each hit fades away as a small orange puff."
   }
  ]
 }

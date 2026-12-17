@@ -37,6 +37,7 @@ enum class Mode : uint8_t {
   Simon,    // the strip is four coloured sections; it glows a growing sequence and you repeat it on Keys 1-4 (Key 5 and up repeat the colours). Twenty in a row wins
   Rhythm,   // coloured notes slide down the strip to a glowing zone at LED 0; press the matching key (Keys 1-4, the Simon colours) as each one lands. Five misses ends it; 64 notes wins. With the BTL Music app playing, the notes land on the music's beat
   Breakout, // bricks at the far end, a paddle near LED 0 that sits where the dial puts it. Turn up into the ball as it comes down to hit it back (a still paddle lets it through); each hit on the bricks knocks one out. Three balls, five walls
+  Invaders, // enemies creep down the strip from the far end toward your cannon at LED 0; any key (or a flick of a dial) fires a shot up the strip. Red ones take one hit, orange ones run, pink ones take two. Five waves wins; three that reach you ends it
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -229,6 +230,15 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   int brkWall = 0, brkBalls = BRK_BALLS, brkUpClicks = 0, brkPopI = 0;
   float brkSinceUp = 9, brkPop = 0, brkLost = 0, brkEnd = 0, brkClear = 0;   // seconds since the paddle was turned up; fades
   bool brkServe = true, brkThrough = false, brkWon = false;   // ball resting on the paddle; ball got past a still paddle
+  // Invaders: the enemies, the shots in flight, the pops of the ones hit, and the game
+  struct Foe { float x, v; uint8_t hp, kind; bool live; };   // kind: 0 plain (red), 1 runner (orange, fast), 2 armoured (pink, two hits)
+  static const int INV_FOES = 24, INV_SHOTS = 4, INV_POPS = 6, INV_LIVES = 3, INV_WAVES = 5;
+  Foe invF[INV_FOES] = {};
+  float invShot[INV_SHOTS] = {}; bool invShotOn[INV_SHOTS] = {};
+  float invPopX[INV_POPS] = {}, invPopT[INV_POPS] = {}; uint8_t invPopK[INV_POPS] = {};
+  float invCool = 0, invSpawn = 0, invPause = 0, invEnd = 0, invHurt = 0, invDialQuiet = 9;
+  int invWave = 0, invLeft = 0, invLives = INV_LIVES;
+  bool invWon = false;
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -271,6 +281,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Stacker) stackerNew();
     if (m == Mode::Simon) simonNew();
     if (m == Mode::Breakout) breakoutNew();
+    if (m == Mode::Invaders) invadersNew();
     if (m == Mode::Rhythm) { musBeatOn = false; musAge = 99; musBeatSec = 0.5f; rhyBeatAt = -99; rhythmNew(); }
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
@@ -285,13 +296,14 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // The pad's keys, for the games played on them: k = 0 is Key 1. While a mode that wantsKeys() plays, a key
   // going down comes here (at once, not when it's let go) instead of doing the key's own action.
-  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon || mode == Mode::Rhythm; }
+  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon || mode == Mode::Rhythm || mode == Mode::Invaders; }
   void key(int k) {
     sinceInput = 0;
     (void)k;
     if (mode == Mode::Stacker) stackerStop();
     if (mode == Mode::Simon) simonKey(k < 0 ? 0 : k % 4);
     if (mode == Mode::Rhythm) rhythmKey(k < 0 ? 0 : k % 4);
+    if (mode == Mode::Invaders) invadersFire();
   }
 
   // clicks: already sign-corrected and accelerated by the caller
@@ -300,6 +312,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     sinceInput = 0;
     if (mode == Mode::Rhythm) return;           // played on the keys only
     if (mode == Mode::Breakout) { breakoutTurn(clicks); return; }
+    if (mode == Mode::Invaders) { invadersDial(); return; }   // a flick fires, for a pad with no keys
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
       case Mode::Matrix: {                      // how fast the code falls, the drops already falling included
@@ -430,6 +443,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     sinceInput = 0;
     if (mode == Mode::Rhythm) return;
     if (mode == Mode::Breakout) { breakoutTurn(clicks); return; }   // either dial moves the paddle
+    if (mode == Mode::Invaders) { invadersDial(); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     float hi = hiEnd();
     auto scale = [&](float& v, float perClick, float lo, float top) {
@@ -1339,6 +1353,81 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // ---------- Invaders ----------
+  // Your cannon is LEDs 0-1. Enemies come in one at a time from the far end (under the lives) and creep down.
+  // A key fires a shot up the strip (at most 3 a second); it stops at the first enemy it meets. Red ones take
+  // one hit, orange ones move twice as fast, pink ones take two (they turn red after the first). One that reaches
+  // the cannon costs a life. Each wave has more of them, faster; five waves wins.
+  int invLifeRoom() const { return len >= 30 ? 2 * INV_LIVES + 2 : 0; }
+  float invTop() const { float t = (float)(len - 1 - invLifeRoom()); return t < 4 ? 4 : t; }
+  float invGun() const { return 2.0f; }                                              // the cannon: LEDs [0, 2)
+  float invSpeed() const { return (invTop() - invGun()) / (10.0f - 1.2f * invWave); }   // a plain one crosses in 10 s, less each wave
+  void invadersNew() {
+    for (auto& f : invF) f = Foe{0, 0, 0, 0, false};
+    for (int i = 0; i < INV_SHOTS; i++) { invShot[i] = 0; invShotOn[i] = false; }
+    for (int i = 0; i < INV_POPS; i++) invPopT[i] = 0;
+    invWave = 0; invLives = INV_LIVES; invEnd = 0; invWon = false; invHurt = 0; invCool = 0;
+    invadersWave();
+  }
+  void invadersWave() { invLeft = 6 + 3 * invWave; invSpawn = 1.2f; invPause = 0; }
+  void invadersDial() { if (invDialQuiet > 0.25f) invadersFire(); invDialQuiet = 0; }
+  void invadersFire() {
+    sinceInput = 0;
+    if (invEnd > 0 || invCool > 0) return;
+    for (int i = 0; i < INV_SHOTS; i++) if (!invShotOn[i]) { invShotOn[i] = true; invShot[i] = invGun(); invCool = 0.3f; return; }
+  }
+  void invadersPop(float x, uint8_t k) {
+    int best = 0; for (int i = 1; i < INV_POPS; i++) if (invPopT[i] < invPopT[best]) best = i;
+    invPopX[best] = x; invPopT[best] = 0.35f; invPopK[best] = k;
+  }
+  void stepInvaders(float dt) {
+    invDialQuiet += dt;
+    if (invCool > 0) invCool -= dt;
+    if (invHurt > 0) invHurt -= dt;
+    for (int i = 0; i < INV_POPS; i++) if (invPopT[i] > 0) invPopT[i] -= dt;
+    if (invEnd > 0) { invEnd -= dt; if (invEnd <= 0) invadersNew(); return; }
+    if (invPause > 0) { invPause -= dt; if (invPause <= 0) invadersWave(); return; }   // between waves
+    if (invLeft > 0 && (invSpawn -= dt) <= 0) {                                         // the next one comes in
+      for (auto& f : invF) if (!f.live) {
+        float u = rand01();
+        uint8_t k = 0;
+        if (invWave >= 1 && u < 0.1f + 0.08f * invWave) k = 1;
+        else if (invWave >= 2 && u > 0.92f - 0.08f * invWave) k = 2;
+        f = Foe{invTop(), -invSpeed() * (k == 1 ? 2.0f : (k == 2 ? 0.8f : 1.0f)), (uint8_t)(k == 2 ? 2 : 1), k, true};
+        invLeft--;
+        break;
+      }
+      float gap = 1.7f - 0.22f * invWave; if (gap < 0.5f) gap = 0.5f;
+      invSpawn = gap * (0.7f + 0.6f * rand01());
+    }
+    float shotV = len / 1.0f;                                                         // a shot crosses the strip in a second
+    for (int i = 0; i < INV_SHOTS; i++) {
+      if (!invShotOn[i]) continue;
+      float from = invShot[i];
+      invShot[i] += shotV * dt;
+      Foe* hit = nullptr;                                                               // the first one it passed or reached
+      for (auto& f : invF) if (f.live && f.x <= invShot[i] && f.x >= from - 1.0f && (!hit || f.x < hit->x)) hit = &f;
+      if (hit) {
+        invShotOn[i] = false;
+        if (--hit->hp == 0) { hit->live = false; invadersPop(hit->x, hit->kind); }
+        else { hit->kind = 0; invadersPop(hit->x, 3); }                                  // armour gone: it's a red one now
+      } else if (invShot[i] > invTop() + 1) invShotOn[i] = false;
+    }
+    bool any = false;
+    for (auto& f : invF) {
+      if (!f.live) continue;
+      f.x += f.v * dt;
+      if (f.x <= invGun()) {                                                             // it got to the cannon
+        f.live = false; invHurt = 0.6f; invadersPop(invGun(), 4);
+        if (--invLives <= 0) { invEnd = 2.5f; invWon = false; return; }
+      } else any = true;
+    }
+    if (!any && invLeft == 0) {                                                          // the wave is beaten
+      if (++invWave >= INV_WAVES) { invEnd = 4.0f; invWon = true; return; }
+      invPause = 1.5f;
+    }
+  }
+
   // ---------- Colour drop ----------
   int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
   int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
@@ -1826,6 +1915,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Simon:      stepSimon(dt); return;
       case Mode::Rhythm:     stepRhythm(dt); return;
       case Mode::Breakout:   stepBreakout(dt); return;
+      case Mode::Invaders:   stepInvaders(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -1889,6 +1979,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Simon:    return sinceInput < 30.0f || simState == 0 || simState >= 2;
       case Mode::Rhythm:   return sinceInput < 30.0f || rhyEnd > 0;
       case Mode::Breakout: return sinceInput < 30.0f || brkEnd > 0;
+      case Mode::Invaders: return sinceInput < 30.0f || invEnd > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -2412,6 +2503,45 @@ inline void renderBreakout(const Toy& t, uint8_t* px) {
     span(t.brkX - 0.5f, t.brkX + 0.5f, RGB{255, 200, 120}, t.brkServe ? 0.6f : 1.0f);
   }
 }
+// Invaders: the cannon pale blue (bright just after a shot, soft red when hit, soft green between waves); shots
+// pale yellow; enemies red, orange (runners) and pink (two hits); a hit one is a small orange puff that fades.
+inline void renderInvaders(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  auto span = [&](float a, float b, RGB c, float v) {
+    if (v <= 0) return;
+    if (v > 1) v = 1;
+    int i0 = (int)floorf(a), i1 = (int)ceilf(b);
+    for (int i = i0; i < i1; i++) {
+      if (i < 0 || i >= n) continue;
+      float lo = i < a ? a : (float)i, hi = i + 1 > b ? b : (float)(i + 1), k = (hi - lo) * v;
+      if (k <= 0) continue;
+      uint8_t* o = px + i * 3;
+      int r = o[0] + (int)(c.r * k), g = o[1] + (int)(c.g * k), bl = o[2] + (int)(c.b * k);
+      o[0] = (uint8_t)(r > 255 ? 255 : r); o[1] = (uint8_t)(g > 255 ? 255 : g); o[2] = (uint8_t)(bl > 255 ? 255 : bl);
+    }
+  };
+  if (t.invEnd > 0 && t.invWon) {
+    float age = 4.0f - t.invEnd, reach = age / 1.5f * n, f = t.invEnd < 1.5f ? t.invEnd / 1.5f : 1.0f;
+    for (int i = 0; i < n && i < reach; i++) span((float)i, (float)i + 1, hsv((uint8_t)(i * 255 / (n > 1 ? n : 1)), 200), f);
+    return;
+  }
+  float fade = t.invEnd > 0 ? t.invEnd / 2.5f : 1.0f;
+  static const RGB FOE[4] = {{255, 0, 0}, {255, 110, 0}, {255, 0, 150}, {255, 0, 0}};
+  float w = n / 60.0f; if (w < 1) w = 1; if (w > 4) w = 4;
+  if (t.invLifeRoom()) for (int k = 0; k < t.invLives; k++) span((float)(n - 1 - 2 * k), (float)(n - 2 * k), RGB{255, 255, 255}, 0.18f * fade);
+  for (auto& f : t.invF) if (f.live) span(f.x, f.x + w, FOE[f.kind & 3], 0.8f * fade);
+  for (int i = 0; i < Toy::INV_POPS; i++) if (t.invPopT[i] > 0) {
+    float k = t.invPopT[i] / 0.35f, r = w * 0.5f + (1 - k) * 2;
+    span(t.invPopX[i] - r, t.invPopX[i] + w + r, t.invPopK[i] == 4 ? RGB{255, 30, 0} : RGB{255, 140, 20}, 0.6f * k);
+  }
+  for (int i = 0; i < Toy::INV_SHOTS; i++) if (t.invShotOn[i]) {
+    span(t.invShot[i] - 2, t.invShot[i], RGB{255, 230, 120}, 0.25f);
+    span(t.invShot[i], t.invShot[i] + 1, RGB{255, 240, 160}, 1.0f);
+  }
+  RGB gun = t.invHurt > 0 ? RGB{255, 40, 0} : (t.invPause > 0 ? RGB{40, 255, 60} : RGB{80, 160, 255});
+  span(0, t.invGun(), gun, (t.invCool > 0.2f ? 0.9f : 0.45f) * fade);
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -2581,6 +2711,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Simon:      renderSimon(t, px); return;
     case Mode::Rhythm:     renderRhythm(t, px); return;
     case Mode::Breakout:   renderBreakout(t, px); return;
+    case Mode::Invaders:   renderInvaders(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
