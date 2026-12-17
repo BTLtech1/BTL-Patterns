@@ -673,6 +673,13 @@
    "kind": "play",
    "how": "Your base is in the middle and missiles fly in from both ends. The toy dial aims the left side and the second dial the right. Stop turning and a shot flies out and bursts where you aimed, taking out any missile inside it (Keys 1 and 2 fire too). Survive five waves; three hits ends it",
    "looks": "A teal block sits in the middle of the strip while red dots with fading tails creep in from both ends; pale shots fly out from the block and open into soft warm-white bursts that wipe out the red dots."
+  },
+  {
+   "id": "jump",
+   "name": "Jump",
+   "kind": "play",
+   "how": "Barrels roll down the strip at you. Press a key (or flick a dial) to jump over each one: you glow brighter while you're up. They get faster as you go. Clear 40 to win; three bumps ends it",
+   "looks": "Orange barrels roll down the strip toward a warm white dot near the start, which swells and glows brighter as it jumps and the barrels pass under it; a faint green line grows behind it."
   }
  ]
 }

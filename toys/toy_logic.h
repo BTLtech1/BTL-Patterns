@@ -39,6 +39,7 @@ enum class Mode : uint8_t {
   Breakout, // bricks at the far end, a paddle near LED 0 that sits where the dial puts it. Turn up into the ball as it comes down to hit it back (a still paddle lets it through); each hit on the bricks knocks one out. Three balls, five walls
   Invaders, // enemies creep down the strip from the far end toward your cannon at LED 0; any key (or a flick of a dial) fires a shot up the strip. Red ones take one hit, orange ones run, pink ones take two. Five waves wins; three that reach you ends it
   Missile,  // missile command: your base is in the middle, missiles come in from both ends. The toy dial aims the left side, the second dial the right (until it's turned, the toy dial aims both); stop turning and a shot flies out and bursts there. Keys 1 and 2 fire too. Five waves wins; three hits ends it
+  Jump,     // barrels roll down the strip at you; any key (or a flick of a dial) jumps, and you glow brighter while you're up. Clear 40 to win (they get faster); three bumps ends it
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -252,6 +253,14 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float mcSpawn = 0, mcPause = 0, mcEnd = 0, mcHurt = 0;
   int mcWave = 0, mcLeft = 0, mcLives = MC_LIVES;
   bool mcWon = false;
+  // Jump: the barrels rolling in, you (in the air or not), and the game
+  struct Barrel { float x, w, v; bool live, cleared; };
+  static const int JMP_BARRELS = 10, JMP_LIVES = 3, JMP_WIN = 40;
+  static constexpr float JMP_AIR = 0.6f;
+  Barrel jmpB[JMP_BARRELS] = {};
+  float jmpUp = -1, jmpCross = 3.2f, jmpSpawn = 0, jmpHurt = 0, jmpEnd = 0, jmpDialQuiet = 9;   // seconds since the jump (-1: on the ground); a barrel's trip in seconds
+  int jmpLives = JMP_LIVES, jmpCleared = 0;
+  bool jmpWon = false;
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -296,6 +305,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Breakout) breakoutNew();
     if (m == Mode::Invaders) invadersNew();
     if (m == Mode::Missile) missileNew();
+    if (m == Mode::Jump) jumpNew();
     if (m == Mode::Rhythm) { musBeatOn = false; musAge = 99; musBeatSec = 0.5f; rhyBeatAt = -99; rhythmNew(); }
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
@@ -310,7 +320,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // The pad's keys, for the games played on them: k = 0 is Key 1. While a mode that wantsKeys() plays, a key
   // going down comes here (at once, not when it's let go) instead of doing the key's own action.
-  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon || mode == Mode::Rhythm || mode == Mode::Invaders || mode == Mode::Missile; }
+  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon || mode == Mode::Rhythm || mode == Mode::Invaders || mode == Mode::Missile || mode == Mode::Jump; }
   void key(int k) {
     sinceInput = 0;
     (void)k;
@@ -319,6 +329,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Rhythm) rhythmKey(k < 0 ? 0 : k % 4);
     if (mode == Mode::Invaders) invadersFire();
     if (mode == Mode::Missile) missileFire(two ? (k < 0 ? 0 : k % 2) : 0);   // Key 1 the left side, Key 2 the right
+    if (mode == Mode::Jump) jumpUp();
   }
 
   // clicks: already sign-corrected and accelerated by the caller
@@ -329,6 +340,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Breakout) { breakoutTurn(clicks); return; }
     if (mode == Mode::Invaders) { invadersDial(); return; }   // a flick fires, for a pad with no keys
     if (mode == Mode::Missile) { missileTurn(0, clicks); return; }
+    if (mode == Mode::Jump) { jumpDial(); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
       case Mode::Matrix: {                      // how fast the code falls, the drops already falling included
@@ -461,6 +473,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Breakout) { breakoutTurn(clicks); return; }   // either dial moves the paddle
     if (mode == Mode::Invaders) { invadersDial(); return; }
     if (mode == Mode::Missile) { missileTurn(1, clicks); return; }
+    if (mode == Mode::Jump) { jumpDial(); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     float hi = hiEnd();
     auto scale = [&](float& v, float perClick, float lo, float top) {
@@ -1540,6 +1553,56 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // ---------- Jump ----------
+  // You're a warm white dot near LED 0. Barrels roll in from the far end (under the lives). Jump and you're up for
+  // JMP_AIR seconds, glowing brighter the higher you are; a barrel that reaches you while you're on the ground
+  // bumps you (a life) and breaks. Barrels are short enough to clear with time to spare, and far enough apart to
+  // land and jump again. Each one cleared makes the next a little faster; 40 wins.
+  int jmpLifeRoom() const { return len >= 30 ? 2 * JMP_LIVES + 2 : 0; }
+  float jmpTop() const { float t = (float)(len - 1 - jmpLifeRoom()); return t < 3 ? 3 : t; }
+  float jmpAt() const { float a = len * 0.12f; return a < 1 ? 1 : a; }               // where you are
+  bool jmpAir() const { return jmpUp >= 0 && jmpUp < JMP_AIR; }
+  void jumpNew() {
+    for (auto& b : jmpB) b = Barrel{0, 0, 0, false, false};
+    jmpUp = -1; jmpCross = 3.2f; jmpSpawn = 1.0f; jmpHurt = 0; jmpEnd = 0; jmpLives = JMP_LIVES; jmpCleared = 0; jmpWon = false;
+  }
+  void jumpDial() { if (jmpDialQuiet > 0.25f) jumpUp(); jmpDialQuiet = 0; }
+  void jumpUp() { sinceInput = 0; if (jmpEnd <= 0 && !jmpAir()) jmpUp = 0; }
+  void stepJump(float dt) {
+    jmpDialQuiet += dt;
+    if (jmpHurt > 0) jmpHurt -= dt;
+    if (jmpUp >= 0) { jmpUp += dt; if (jmpUp >= JMP_AIR) jmpUp = -1; }
+    if (jmpEnd > 0) { jmpEnd -= dt; if (jmpEnd <= 0) jumpNew(); return; }
+    float at = jmpAt(), top = jmpTop();
+    if ((jmpSpawn -= dt) <= 0) {                                                       // the next barrel
+      for (auto& b : jmpB) if (!b.live) {
+        float v = (top - at) / jmpCross;
+        float most = v * 0.3f - 1; if (most > len / 40.0f) most = len / 40.0f; if (most < 0.5f) most = 0.5f;   // short enough to clear: past you in 0.3 s
+        b = Barrel{top, 0.5f + rand01() * (most - 0.5f), v, true, false};
+        if (b.w > 1) b.w = floorf(b.w + 0.5f);
+        break;
+      }
+      float most = 2.4f - 0.03f * jmpCleared; if (most < 1.3f) most = 1.3f;
+      jmpSpawn = JMP_AIR + 0.35f + rand01() * (most - JMP_AIR - 0.35f);                // room to land and jump again
+    }
+    for (auto& b : jmpB) {
+      if (!b.live) continue;
+      b.x -= b.v * dt;
+      if (b.x + b.w < 0) { b.live = false; continue; }
+      bool on = b.x < at + 1 && b.x + b.w > at;
+      if (on && !jmpAir() && !b.cleared) {                                             // bumped
+        b.live = false; jmpHurt = 0.8f;
+        if (--jmpLives <= 0) { jmpEnd = 2.5f; jmpWon = false; return; }
+        continue;
+      }
+      if (!b.cleared && b.x + b.w <= at) {                                             // it's gone under you
+        b.cleared = true;
+        jmpCross *= 0.98f;
+        if (++jmpCleared >= JMP_WIN) { jmpEnd = 4.0f; jmpWon = true; return; }
+      }
+    }
+  }
+
   // ---------- Colour drop ----------
   int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
   int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
@@ -2029,6 +2092,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Breakout:   stepBreakout(dt); return;
       case Mode::Invaders:   stepInvaders(dt); return;
       case Mode::Missile:    stepMissile(dt); return;
+      case Mode::Jump:       stepJump(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -2094,6 +2158,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Breakout: return sinceInput < 30.0f || brkEnd > 0;
       case Mode::Invaders: return sinceInput < 30.0f || invEnd > 0;
       case Mode::Missile:  return sinceInput < 30.0f || mcEnd > 0;
+      case Mode::Jump:     return sinceInput < 30.0f || jmpEnd > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -2705,6 +2770,39 @@ inline void renderMissile(const Toy& t, uint8_t* px) {
     span(t.invPopX[i] - r, t.invPopX[i] + w + r, t.invPopK[i] == 4 ? RGB{255, 30, 0} : RGB{255, 140, 20}, 0.6f * k);
   }
 }
+// Jump: you are a warm white dot; up in the air you glow brighter and a little wider, highest halfway through the
+// jump. Barrels orange; a faint line of progress grows from LED 0 to you (one step per barrel cleared, 40 in all).
+// Bumped: you're soft red for a moment. The lives are dots at the far end.
+inline void renderJump(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  auto span = [&](float a, float b, RGB c, float v) {
+    if (v <= 0) return;
+    if (v > 1) v = 1;
+    int i0 = (int)floorf(a), i1 = (int)ceilf(b);
+    for (int i = i0; i < i1; i++) {
+      if (i < 0 || i >= n) continue;
+      float lo = i < a ? a : (float)i, hi = i + 1 > b ? b : (float)(i + 1), k = (hi - lo) * v;
+      if (k <= 0) continue;
+      uint8_t* o = px + i * 3;
+      int r = o[0] + (int)(c.r * k), g = o[1] + (int)(c.g * k), bl = o[2] + (int)(c.b * k);
+      o[0] = (uint8_t)(r > 255 ? 255 : r); o[1] = (uint8_t)(g > 255 ? 255 : g); o[2] = (uint8_t)(bl > 255 ? 255 : bl);
+    }
+  };
+  if (t.jmpEnd > 0 && t.jmpWon) {
+    float age = 4.0f - t.jmpEnd, reach = age / 1.5f * n, f = t.jmpEnd < 1.5f ? t.jmpEnd / 1.5f : 1.0f;
+    for (int i = 0; i < n && i < reach; i++) span((float)i, (float)i + 1, hsv((uint8_t)(i * 255 / (n > 1 ? n : 1)), 200), f);
+    return;
+  }
+  float fade = t.jmpEnd > 0 ? t.jmpEnd / 2.5f : 1.0f, at = t.jmpAt();
+  span(0, at * t.jmpCleared / (float)Toy::JMP_WIN, RGB{40, 255, 80}, 0.08f * fade);
+  if (t.jmpLifeRoom()) for (int k = 0; k < t.jmpLives; k++) span((float)(n - 1 - 2 * k), (float)(n - 2 * k), RGB{255, 255, 255}, 0.18f * fade);
+  for (auto& b : t.jmpB) if (b.live) span(b.x, b.x + b.w, RGB{255, 80, 0}, 0.75f * fade);
+  float h = t.jmpAir() ? sinf(3.14159f * t.jmpUp / Toy::JMP_AIR) : 0;               // how high: 0 on the ground, 1 at the top
+  RGB me = t.jmpHurt > 0 ? RGB{255, 60, 30} : RGB{255, 220, 150};
+  if (h > 0) span(at - h * 1.5f, at + 1 + h * 1.5f, me, 0.25f * h * fade);           // a halo while you're up
+  span(at, at + 1, me, (0.4f + 0.6f * h) * fade);
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -2876,6 +2974,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Breakout:   renderBreakout(t, px); return;
     case Mode::Invaders:   renderInvaders(t, px); return;
     case Mode::Missile:    renderMissile(t, px); return;
+    case Mode::Jump:       renderJump(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
