@@ -213,6 +213,14 @@
       "keys": 4,
       "how": "Coloured notes slide down to the glowing zone at the start of the strip. Press the key of each note's colour as it lands: Key 1 green, Key 2 red, Key 3 yellow, Key 4 blue. Five misses ends it; catch all 64 to win. On the pad, with the BTL Music app playing, the notes land on the beat",
       "looks": "Short bars of green, red, yellow and blue slide down the strip one after another into a faint white zone at the start, which glows in each bar's colour as it is caught. Five white dots at the far end are the lives."
+    },
+    {
+      "mode": 27,
+      "id": "breakout",
+      "name": "Breakout",
+      "kind": "play",
+      "how": "The dial moves the paddle at the near end, and it stays where you put it. As the ball comes down, turn up into it to hit it back: a still paddle lets it through. The harder the swing, the faster it flies. Each trip up knocks out a brick. Clear five walls to win; you have three balls",
+      "looks": "Rainbow bricks fill the far end of the strip; a warm white ball flies back and forth between them and a pale paddle near the start, and each time it reaches the bricks the lowest one fades away."
     }
   ]
 }

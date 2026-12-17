@@ -36,6 +36,7 @@ enum class Mode : uint8_t {
   Stacker,  // a bar slides back and forth over the bar below; press any key (or flick a dial) to stop it. Only the part over the bar below stays; each level is shorter and faster. Ten levels wins
   Simon,    // the strip is four coloured sections; it glows a growing sequence and you repeat it on Keys 1-4 (Key 5 and up repeat the colours). Twenty in a row wins
   Rhythm,   // coloured notes slide down the strip to a glowing zone at LED 0; press the matching key (Keys 1-4, the Simon colours) as each one lands. Five misses ends it; 64 notes wins. With the BTL Music app playing, the notes land on the music's beat
+  Breakout, // bricks at the far end, a paddle near LED 0 that sits where the dial puts it. Turn up into the ball as it comes down to hit it back (a still paddle lets it through); each hit on the bricks knocks one out. Three balls, five walls
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -221,6 +222,13 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   uint8_t rhyGlowCol = 0, rhyGlowKind = 0;   // the zone's glow: 0 a hit (bright, the note's colour), 1 a miss (dim orange), 2 a key with no note near (faint)
   int rhyMade = 0, rhyDone = 0, rhyHits = 0, rhyLives = RHY_LIVES, rhyLastCol = 0;
   bool rhyWon = false;
+  // Breakout: the paddle is pos (its bottom LED, moved by either dial); the ball, the bricks still standing, and the game
+  static const int BRK_MAX = 14, BRK_BALLS = 3, BRK_WALLS = 5;
+  float brkX = 0, brkV = 0, brkPrevX = 0;          // the ball: where, LEDs per second (+ toward the bricks), last frame
+  uint16_t brkMask = 0; int brkN = 0;              // which bricks stand (bit k = brick k, from the bottom), how many this wall has
+  int brkWall = 0, brkBalls = BRK_BALLS, brkUpClicks = 0, brkPopI = 0;
+  float brkSinceUp = 9, brkPop = 0, brkLost = 0, brkEnd = 0, brkClear = 0;   // seconds since the paddle was turned up; fades
+  bool brkServe = true, brkThrough = false, brkWon = false;   // ball resting on the paddle; ball got past a still paddle
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -262,6 +270,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       for (int s = 0; s < 2; s++) { iceOn[s] = false; iceReady[s] = 0; wallFirst[s] = wallLast[s] = -9; wallPushes[s] = 0; } pongChill = 0; }
     if (m == Mode::Stacker) stackerNew();
     if (m == Mode::Simon) simonNew();
+    if (m == Mode::Breakout) breakoutNew();
     if (m == Mode::Rhythm) { musBeatOn = false; musAge = 99; musBeatSec = 0.5f; rhyBeatAt = -99; rhythmNew(); }
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
@@ -290,6 +299,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Stacker) { stackerDial(); return; }
     sinceInput = 0;
     if (mode == Mode::Rhythm) return;           // played on the keys only
+    if (mode == Mode::Breakout) { breakoutTurn(clicks); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
       case Mode::Matrix: {                      // how fast the code falls, the drops already falling included
@@ -419,6 +429,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Stacker) { stackerDial(); return; }
     sinceInput = 0;
     if (mode == Mode::Rhythm) return;
+    if (mode == Mode::Breakout) { breakoutTurn(clicks); return; }   // either dial moves the paddle
     int ac = clicks < 0 ? -clicks : clicks;
     float hi = hiEnd();
     auto scale = [&](float& v, float perClick, float lo, float top) {
@@ -1260,6 +1271,74 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     for (auto& q : rhyN) if (q.st == 1 && rhyClock - q.t > RHY_WIN) { rhythmJudged(false, q); if (rhyEnd > 0) return; }   // slid past
   }
 
+  // ---------- Breakout ----------
+  // The paddle lives in the bottom part of the strip, where the dial puts it, and stays there. The ball goes back
+  // up only if the paddle is moving up into it as they meet (turned up in the last 0.3 s): wind down, swing up.
+  // The harder the swing, the faster the ball goes. A still paddle lets the ball through, and a ball that reaches
+  // LED 0 is lost. Up at the far end the ball knocks out the lowest brick and comes back. Clear a wall and the
+  // next has more bricks and a faster ball; five walls wins, three lost balls ends it.
+  float brkZone() const { float z = len * 0.3f; if (z < 3) z = 3; return z > len - 1 ? (len > 1 ? len - 1.0f : 0.0f) : z; }   // how high the paddle can go (its bottom)
+  float brkPad() const { float l = len / 40.0f; return l < 2 ? 2 : (l > 6 ? 6 : l); }   // its length
+  float brkArea() const { return len * 0.3f; }                                     // the bricks: the top 30%
+  float brkBase() const { return len - brkArea(); }
+  float brkW() const { return brkN > 0 ? brkArea() / brkN : 1; }                  // LEDs per brick (one of them a dark gap)
+  float brkSpeed() const { return len / 1.7f * powf(1.12f, (float)brkWall); }
+  void breakoutNew() { brkWall = 0; brkBalls = BRK_BALLS; brkEnd = 0; brkWon = false; brkLost = brkPop = brkClear = 0; breakoutWall(); place(0); breakoutServe(); }
+  void breakoutWall() {
+    brkN = 5 + 2 * brkWall; if (brkN > BRK_MAX) brkN = BRK_MAX;
+    int fit = (int)(brkArea() / 2); if (fit < 1) fit = 1; if (brkN > fit) brkN = fit;   // each brick needs 2 LEDs
+    brkMask = (uint16_t)((1u << brkN) - 1);
+  }
+  void breakoutServe() { brkServe = true; brkThrough = false; brkV = 0; brkX = brkPrevX = pos + brkPad(); }
+  void breakoutTurn(int clicks) {
+    if (brkEnd > 0) return;
+    target += clicks * stride();
+    if (target < 0) target = 0;
+    if (target > brkZone()) target = brkZone();
+    if (clicks > 0) { brkUpClicks = brkSinceUp < 0.3f ? brkUpClicks + clicks : clicks; brkSinceUp = 0; }
+    if (clicks > 0 && brkServe && brkClear <= 0) { brkServe = false; brkV = brkSpeed(); }   // a flick up serves
+  }
+  int brkLowest() const { for (int k = 0; k < brkN; k++) if (brkMask & (1u << k)) return k; return -1; }
+  void stepBreakout(float dt) {
+    brkSinceUp += dt;
+    if (brkPop > 0) brkPop -= dt;
+    if (brkLost > 0) brkLost -= dt;
+    if (brkEnd > 0) { brkEnd -= dt; if (brkEnd <= 0) breakoutNew(); return; }
+    float k = dt * 22.0f; if (k > 1) k = 1;                                           // the paddle follows the dial, snappy
+    float oldTop = pos + brkPad();
+    pos += (target - pos) * k; if (fabsf(target - pos) < 0.02f) pos = target;
+    float top = pos + brkPad();
+    if (brkClear > 0) { brkClear -= dt; if (brkClear <= 0) breakoutServe(); else { brkX = brkPrevX = top; return; } }
+    if (brkServe) { brkX = brkPrevX = top; return; }
+    brkPrevX = brkX;
+    brkX += brkV * dt;
+    if (brkV > 0) {                                                                    // going up: the lowest brick, or the far end
+      int b = brkLowest();
+      float wall = b < 0 ? (float)(len - 1) : brkBase() + b * brkW();
+      if (brkX >= wall) {
+        brkX = 2 * wall - brkX; brkV = -brkV;
+        if (b >= 0) {
+          brkMask &= (uint16_t)~(1u << b); brkPopI = b; brkPop = 0.35f;
+          if (!brkMask) {                                                              // the wall is down
+            if (++brkWall >= BRK_WALLS) { brkEnd = 4.0f; brkWon = true; return; }
+            breakoutWall(); brkClear = 1.2f; brkX = brkPrevX = top; brkV = 0; return;
+          }
+        }
+      }
+    } else if (!brkThrough && brkPrevX >= oldTop - 0.01f && brkX <= top) {           // coming down and meeting the paddle
+      if (brkSinceUp < 0.3f) {                                                         // it's swinging up: a hit
+        int c = brkUpClicks > 6 ? 6 : brkUpClicks;
+        brkV = brkSpeed() * (0.85f + 0.1f * c);
+        brkX = top + (top - brkX);
+      } else brkThrough = true;                                                        // still: the ball goes through
+    }
+    if (brkX <= 0) {                                                                   // lost
+      brkLost = 0.6f;
+      if (--brkBalls <= 0) { brkEnd = 2.0f; brkWon = false; return; }
+      breakoutServe();
+    }
+  }
+
   // ---------- Colour drop ----------
   int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
   int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
@@ -1746,6 +1825,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Stacker:    stepStacker(dt); return;
       case Mode::Simon:      stepSimon(dt); return;
       case Mode::Rhythm:     stepRhythm(dt); return;
+      case Mode::Breakout:   stepBreakout(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -1808,6 +1888,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Stacker:  return sinceInput < 30.0f || stkEnd > 0;
       case Mode::Simon:    return sinceInput < 30.0f || simState == 0 || simState >= 2;
       case Mode::Rhythm:   return sinceInput < 30.0f || rhyEnd > 0;
+      case Mode::Breakout: return sinceInput < 30.0f || brkEnd > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -2288,6 +2369,49 @@ inline void renderRhythm(const Toy& t, uint8_t* px) {
     span(a, b, hsv(HUE[q.col & 3], 255), v * fade);
   }
 }
+// Breakout: the bricks in rainbow colours at the far end, a knocked-out brick fading; the paddle pale white
+// (brighter while it swings up); the ball warm white with a short streak; the balls left as dim dots just above
+// the paddle's reach. A lost ball is a soft red glow at LED 0. Five walls: a rainbow; three lost: everything fades.
+inline void renderBreakout(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  auto span = [&](float a, float b, RGB c, float v) {
+    if (v <= 0) return;
+    if (v > 1) v = 1;
+    int i0 = (int)floorf(a), i1 = (int)ceilf(b);
+    for (int i = i0; i < i1; i++) {
+      if (i < 0 || i >= n) continue;
+      float lo = i < a ? a : (float)i, hi = i + 1 > b ? b : (float)(i + 1), k = (hi - lo) * v;
+      if (k <= 0) continue;
+      uint8_t* o = px + i * 3;
+      int r = o[0] + (int)(c.r * k), g = o[1] + (int)(c.g * k), bl = o[2] + (int)(c.b * k);
+      o[0] = (uint8_t)(r > 255 ? 255 : r); o[1] = (uint8_t)(g > 255 ? 255 : g); o[2] = (uint8_t)(bl > 255 ? 255 : bl);
+    }
+  };
+  if (t.brkEnd > 0 && t.brkWon) {
+    float age = 4.0f - t.brkEnd, reach = age / 1.5f * n, f = t.brkEnd < 1.5f ? t.brkEnd / 1.5f : 1.0f;
+    for (int i = 0; i < n && i < reach; i++) span((float)i, (float)i + 1, hsv((uint8_t)(i * 255 / (n > 1 ? n : 1)), 200), f);
+    return;
+  }
+  float fade = t.brkEnd > 0 ? t.brkEnd / 2.0f : 1.0f;
+  float w = t.brkW(), base = t.brkBase(), in = t.brkClear > 0 ? 1.0f - t.brkClear / 1.2f : 1.0f;   // a new wall fades in
+  for (int k = 0; k < t.brkN; k++) {
+    RGB c = hsv((uint8_t)(k * 255 / (t.brkN > 1 ? t.brkN : 1) * 0.8f), 255);
+    float a = base + k * w, b = a + (w > 2 ? w - 1 : w * 0.6f);
+    if (t.brkMask & (1u << k)) span(a, b, c, 0.45f * fade * in);
+    else if (k == t.brkPopI && t.brkPop > 0) span(a, b, c, t.brkPop / 0.35f * 0.8f);
+  }
+  float lz = floorf(t.brkZone() + t.brkPad() + 2);
+  for (int k = 0; k < t.brkBalls && t.brkEnd <= 0; k++) span(lz + 2 * k, lz + 2 * k + 1, RGB{255, 255, 255}, 0.15f);
+  float pl = t.brkPad();
+  span(t.pos, t.pos + pl, RGB{200, 210, 255}, (t.brkSinceUp < 0.3f ? 0.75f : 0.35f) * fade);
+  if (t.brkLost > 0) span(0, 3, RGB{255, 30, 0}, t.brkLost / 0.6f * 0.5f);
+  if (t.brkEnd <= 0) {
+    float a = t.brkPrevX < t.brkX ? t.brkPrevX : t.brkX, b = t.brkPrevX < t.brkX ? t.brkX : t.brkPrevX;
+    if (b - a > 1) span(a, b, RGB{255, 160, 60}, 0.3f);                                      // the streak
+    span(t.brkX - 0.5f, t.brkX + 0.5f, RGB{255, 200, 120}, t.brkServe ? 0.6f : 1.0f);
+  }
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -2456,6 +2580,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Stacker:    renderStacker(t, px); return;
     case Mode::Simon:      renderSimon(t, px); return;
     case Mode::Rhythm:     renderRhythm(t, px); return;
+    case Mode::Breakout:   renderBreakout(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
