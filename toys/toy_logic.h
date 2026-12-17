@@ -42,6 +42,7 @@ enum class Mode : uint8_t {
   Jump,     // barrels roll down the strip at you; any key (or a flick of a dial) jumps, and you glow brighter while you're up. Clear 40 to win (they get faster); three bumps ends it
   Tug,      // tug of war: blue from LED 0, red from the far end, a white knot where they meet. Spin your dial (either way) as fast as you can to push the knot to the other end. The toy dial is blue; red is the computer until someone spins the second dial. First to 3 rounds
   Lander,   // for a strip hung straight up: LED 0 is the ground and you fall; any key (or a flick of a dial) thrusts you up. Gates come one after another: the strip glows red except a gap, brighter as the gate nears; be in the gap when it passes. 30 gates wins; three crashes ends it
+  Kaboom,   // a bomber runs along the strip dropping things out of the sky; each shows where it will land, glowing brighter and sharper as it falls. Turn the dial to slide your bucket under it before it lands (the second dial moves it one LED a click). 50 caught wins; three that hit the ground ends it
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -273,6 +274,14 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float lanHurt = 0, lanEnd = 0, lanFlame = 0, lanDialQuiet = 9;
   int lanScore = 0, lanLives = LAN_LIVES;
   bool lanWait = true, lanWon = false;              // waiting for the first thrust (you hover); won
+  // Kaboom: the things falling (where they'll land, how far they've fallen), the bomber, and the game. The bucket is pos/target.
+  struct Drop { float x, age, fall; uint8_t hue; bool live; };
+  static const int KB_DROPS = 12, KB_LIVES = 3, KB_PER_LEVEL = 10, KB_LEVELS = 5;
+  Drop kbD[KB_DROPS] = {};
+  float kbBx = 0, kbBv = 0, kbNext = 0, kbCatch = 0, kbBoom = 0, kbBoomX = 0, kbEnd = 0;
+  uint8_t kbCatchHue = 0;
+  int kbCaught = 0, kbLives = KB_LIVES;
+  bool kbWon = false;
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -320,6 +329,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Jump) jumpNew();
     if (m == Mode::Tug) tugNew();
     if (m == Mode::Lander) landerNew();
+    if (m == Mode::Kaboom) kaboomNew();
     if (m == Mode::Rhythm) { musBeatOn = false; musAge = 99; musBeatSec = 0.5f; rhyBeatAt = -99; rhythmNew(); }
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
@@ -358,6 +368,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Jump) { jumpDial(); return; }
     if (mode == Mode::Tug) { tugSpin(0, clicks); return; }
     if (mode == Mode::Lander) { landerDial(); return; }
+    if (mode == Mode::Kaboom) { kaboomMove(clicks * stride()); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
       case Mode::Matrix: {                      // how fast the code falls, the drops already falling included
@@ -493,6 +504,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Jump) { jumpDial(); return; }
     if (mode == Mode::Tug) { two = true; tugSpin(1, clicks); return; }   // a second player takes red from the computer
     if (mode == Mode::Lander) { landerDial(); return; }
+    if (mode == Mode::Kaboom) { kaboomMove((float)clicks); return; }   // fine moves: one LED a click
     int ac = clicks < 0 ? -clicks : clicks;
     float hi = hiEnd();
     auto scale = [&](float& v, float perClick, float lo, float top) {
@@ -1706,6 +1718,67 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // ---------- Kaboom ----------
+  // The strip is the ground seen from above. A bomber (a faint dot) runs back and forth along it, turning at random,
+  // and drops a thing every so often where it is. A falling thing is drawn where it will land: faint and blurred
+  // while it's high, brighter and sharper as it comes down. When it lands, your bucket (the dial) must be under it.
+  // Every 10 caught, the bomber is faster, drops more often, things fall quicker and the bucket is a little
+  // narrower. 50 caught wins; three on the ground ends it.
+  int kbLifeRoom() const { return len >= 30 ? 2 * KB_LIVES + 2 : 0; }
+  float kbHi() const { float h = (float)(len - 1 - kbLifeRoom()); return h < 1 ? 1 : h; }   // things land in [0, kbHi]
+  int kbLevel() const { int l = kbCaught / KB_PER_LEVEL; return l >= KB_LEVELS ? KB_LEVELS - 1 : l; }
+  float kbW() const { float w = len / 18.0f * (1.0f - 0.08f * kbLevel()); return w < 3 ? 3 : w; }   // the bucket's width
+  float kbFall() const { return 1.7f - 0.17f * kbLevel(); }                           // seconds a thing takes to fall
+  void kaboomNew() {
+    for (auto& d : kbD) d = Drop{0, 0, 0, 0, false};
+    kbCaught = 0; kbLives = KB_LIVES; kbEnd = 0; kbWon = false; kbCatch = kbBoom = 0;
+    kbBx = kbHi() * 0.5f; kbBv = len * 0.22f; kbNext = 1.0f;
+    place(len > 1 ? kbHi() * 0.5f : 0.0f);
+  }
+  void kaboomMove(float d) {
+    if (kbEnd > 0) return;
+    float h = kbW() * 0.5f;
+    target += d;
+    if (target < h - 0.5f) target = h - 0.5f;
+    if (target > kbHi() - h + 0.5f) target = kbHi() - h + 0.5f;
+    if (target > len - 1) target = (float)(len - 1);                                    // (a strip too short for the bucket)
+    if (target < 0) target = 0;
+  }
+  void stepKaboom(float dt) {
+    if (kbCatch > 0) kbCatch -= dt;
+    if (kbBoom > 0) kbBoom -= dt;
+    float k = dt * 25.0f; if (k > 1) k = 1;
+    pos += (target - pos) * k; if (fabsf(target - pos) < 0.02f) pos = target;
+    if (kbEnd > 0) { kbEnd -= dt; if (kbEnd <= 0) kaboomNew(); return; }
+    float hi = kbHi(), lv = (float)kbLevel();
+    float sp = len * 0.22f * (1.0f + 0.18f * lv);                                       // the bomber
+    if (rand01() < dt * 0.7f) kbBv = -kbBv;                                             // turns at random
+    kbBv = kbBv < 0 ? -sp : sp;
+    kbBx += kbBv * dt;
+    if (kbBx < 0) { kbBx = -kbBx; kbBv = sp; }
+    if (kbBx > hi) { kbBx = 2 * hi - kbBx; kbBv = -sp; }
+    if (kbBx < 0) kbBx = 0;
+    if (kbBx > hi) kbBx = hi;
+    if ((kbNext -= dt) <= 0) {
+      for (auto& d : kbD) if (!d.live) { d = Drop{kbBx, 0, kbFall(), (uint8_t)(rand01() * 255), true}; break; }
+      float gap = 1.3f - 0.15f * lv; if (gap < 0.55f) gap = 0.55f;
+      kbNext = gap * (0.8f + 0.4f * rand01());
+    }
+    for (auto& d : kbD) {
+      if (!d.live) continue;
+      d.age += dt;
+      if (d.age < d.fall) continue;
+      d.live = false;                                                                    // it lands
+      if (fabsf(d.x - pos) <= kbW() * 0.5f + 0.5f) {
+        kbCatch = 0.3f; kbCatchHue = d.hue;
+        if (++kbCaught >= KB_PER_LEVEL * KB_LEVELS) { kbEnd = 4.0f; kbWon = true; return; }
+      } else {
+        kbBoom = 0.5f; kbBoomX = d.x;
+        if (--kbLives <= 0) { kbEnd = 2.5f; kbWon = false; return; }
+      }
+    }
+  }
+
   // ---------- Colour drop ----------
   int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
   int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
@@ -2198,6 +2271,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Jump:       stepJump(dt); return;
       case Mode::Tug:        stepTug(dt); return;
       case Mode::Lander:     stepLander(dt); return;
+      case Mode::Kaboom:     stepKaboom(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -2266,6 +2340,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Jump:     return sinceInput < 30.0f || jmpEnd > 0;
       case Mode::Tug:      return sinceInput < 30.0f || tugEnd > 0;
       case Mode::Lander:   return sinceInput < 30.0f || lanEnd > 0;
+      case Mode::Kaboom:   return sinceInput < 30.0f || kbEnd > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -3014,6 +3089,44 @@ inline void renderLander(const Toy& t, uint8_t* px) {
   if (t.lanFlame > 0) span(y - 1.5f, y, RGB{255, 90, 0}, t.lanFlame / 0.25f * 0.6f);
   span(y, y + 1, me, 0.95f * fade);
 }
+// Kaboom: the bucket a pale blue bar (it glows the colour of what it just caught); the bomber a faint white dot;
+// each falling thing at the spot it will land, a wide faint smudge while high that shrinks to a bright dot as it
+// lands. One that hits the ground: a soft orange puff spreading from where it landed. Lives at the far end.
+inline void renderKaboom(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  auto span = [&](float a, float b, RGB c, float v) {
+    if (v <= 0) return;
+    if (v > 1) v = 1;
+    int i0 = (int)floorf(a), i1 = (int)ceilf(b);
+    for (int i = i0; i < i1; i++) {
+      if (i < 0 || i >= n) continue;
+      float lo = i < a ? a : (float)i, hi = i + 1 > b ? b : (float)(i + 1), k = (hi - lo) * v;
+      if (k <= 0) continue;
+      uint8_t* o = px + i * 3;
+      int r = o[0] + (int)(c.r * k), g = o[1] + (int)(c.g * k), bl = o[2] + (int)(c.b * k);
+      o[0] = (uint8_t)(r > 255 ? 255 : r); o[1] = (uint8_t)(g > 255 ? 255 : g); o[2] = (uint8_t)(bl > 255 ? 255 : bl);
+    }
+  };
+  if (t.kbEnd > 0 && t.kbWon) {
+    float age = 4.0f - t.kbEnd, reach = age / 1.5f * n, f = t.kbEnd < 1.5f ? t.kbEnd / 1.5f : 1.0f;
+    for (int i = 0; i < n && i < reach; i++) span((float)i, (float)i + 1, hsv((uint8_t)(i * 255 / (n > 1 ? n : 1)), 200), f);
+    return;
+  }
+  float fade = t.kbEnd > 0 ? t.kbEnd / 2.5f : 1.0f;
+  if (t.kbLifeRoom()) for (int k = 0; k < t.kbLives; k++) span((float)(n - 1 - 2 * k), (float)(n - 2 * k), RGB{255, 255, 255}, 0.18f * fade);
+  float h = t.kbW() * 0.5f;
+  span(t.pos - h + 0.5f, t.pos + h + 0.5f, RGB{80, 160, 255}, 0.4f * fade);
+  if (t.kbCatch > 0) span(t.pos - h + 0.5f, t.pos + h + 0.5f, hsv(t.kbCatchHue, 255), t.kbCatch / 0.3f * 0.7f);
+  if (t.kbEnd <= 0) span(t.kbBx, t.kbBx + 1, RGB{255, 255, 255}, 0.12f);
+  for (auto& d : t.kbD) if (d.live) {
+    float f = d.age / d.fall; if (f > 1) f = 1;                                       // 0 just dropped, 1 landing
+    float r = 3.5f * (1 - f) + 0.5f, v = 0.06f + 0.84f * f * f;
+    span(d.x + 0.5f - r, d.x + 0.5f + r, hsv(d.hue, 255), v / (r * 0.8f + 0.6f));     // the smudge: wide and faint, then small
+    span(d.x, d.x + 1, hsv(d.hue, 255), v * fade);
+  }
+  if (t.kbBoom > 0) { float k = t.kbBoom / 0.5f, r = 1 + (1 - k) * 4; span(t.kbBoomX + 0.5f - r, t.kbBoomX + 0.5f + r, RGB{255, 90, 0}, 0.6f * k); }
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -3188,6 +3301,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Jump:       renderJump(t, px); return;
     case Mode::Tug:        renderTug(t, px); return;
     case Mode::Lander:     renderLander(t, px); return;
+    case Mode::Kaboom:     renderKaboom(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;

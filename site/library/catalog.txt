@@ -1,4 +1,4 @@
-BTL pattern library: 14 light patterns and 32 toys for LED strips
+BTL pattern library: 14 light patterns and 33 toys for LED strips
 https://btlstudios.org/patterns/
 
 Each entry: name, link, what it looks like, what the checker saw, tags, settings.
@@ -292,3 +292,8 @@ Lander (lander)
   https://btlstudios.org/patterns/#/t/lander
   Looks like: A yellow dot bobs up and down the strip, a little orange flame under it each time it thrusts; every couple of seconds the strip glows red except for a dark gap, brightening until the dot passes through.
   How it plays: Best on a strip hung straight up: the start is the ground. You fall; press a key (or flick a dial) to thrust up. Gates come one after another: the strip glows red except for a gap, brighter as the gate gets close. Be in the gap when it passes. Pass 30 gates to win; three crashes ends it
+
+Kaboom (kaboom)
+  https://btlstudios.org/patterns/#/t/kaboom
+  Looks like: A pale blue bar slides along the strip under coloured spots that start as faint smudges and shrink into bright dots; the bar glows softly in the colour of each one it catches, and a faint white dot wanders back and forth.
+  How it plays: A bomber runs along the strip dropping things from the sky. Each one shows where it will land, glowing brighter and sharper as it falls. Turn the dial to slide your bucket under it before it lands (the second dial moves it one LED at a time). Catch 50 to win; three that hit the ground ends it
