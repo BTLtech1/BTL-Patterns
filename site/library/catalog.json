@@ -680,6 +680,13 @@
    "kind": "play",
    "how": "Barrels roll down the strip at you. Press a key (or flick a dial) to jump over each one: you glow brighter while you're up. They get faster as you go. Clear 40 to win; three bumps ends it",
    "looks": "Orange barrels roll down the strip toward a warm white dot near the start, which swells and glows brighter as it jumps and the barrels pass under it; a faint green line grows behind it."
+  },
+  {
+   "id": "tug-of-war",
+   "name": "Tug of war",
+   "kind": "play",
+   "how": "Blue pushes from the start, red from the far end. Spin your dial as fast as you can, either way, to push the white knot to the other end. The toy dial is blue; red is the computer until someone spins the second dial. First to win 3 rounds",
+   "looks": "The strip is blue from the start and red from the far end, meeting at a white knot that slides back and forth; each colour glows brighter near the knot and while its side pushes hard."
   }
  ]
 }

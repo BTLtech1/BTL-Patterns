@@ -40,6 +40,7 @@ enum class Mode : uint8_t {
   Invaders, // enemies creep down the strip from the far end toward your cannon at LED 0; any key (or a flick of a dial) fires a shot up the strip. Red ones take one hit, orange ones run, pink ones take two. Five waves wins; three that reach you ends it
   Missile,  // missile command: your base is in the middle, missiles come in from both ends. The toy dial aims the left side, the second dial the right (until it's turned, the toy dial aims both); stop turning and a shot flies out and bursts there. Keys 1 and 2 fire too. Five waves wins; three hits ends it
   Jump,     // barrels roll down the strip at you; any key (or a flick of a dial) jumps, and you glow brighter while you're up. Clear 40 to win (they get faster); three bumps ends it
+  Tug,      // tug of war: blue from LED 0, red from the far end, a white knot where they meet. Spin your dial (either way) as fast as you can to push the knot to the other end. The toy dial is blue; red is the computer until someone spins the second dial. First to 3 rounds
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -261,6 +262,10 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float jmpUp = -1, jmpCross = 3.2f, jmpSpawn = 0, jmpHurt = 0, jmpEnd = 0, jmpDialQuiet = 9;   // seconds since the jump (-1: on the ground); a barrel's trip in seconds
   int jmpLives = JMP_LIVES, jmpCleared = 0;
   bool jmpWon = false;
+  // Tug of war: where the knot is, how hard each side is pulling (dial steps in about the last 0.4 s), the rounds
+  static const int TUG_WIN = 3;
+  float tugM = 0, tugPull[2] = {0, 0}, tugReady = 0, tugRoundEnd = 0, tugEnd = 0, tugClock = 0;
+  int tugScore[2] = {0, 0}, tugWho = 0;            // rounds won (blue, red); who won the last round
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -306,6 +311,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Invaders) invadersNew();
     if (m == Mode::Missile) missileNew();
     if (m == Mode::Jump) jumpNew();
+    if (m == Mode::Tug) tugNew();
     if (m == Mode::Rhythm) { musBeatOn = false; musAge = 99; musBeatSec = 0.5f; rhyBeatAt = -99; rhythmNew(); }
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
@@ -341,6 +347,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Invaders) { invadersDial(); return; }   // a flick fires, for a pad with no keys
     if (mode == Mode::Missile) { missileTurn(0, clicks); return; }
     if (mode == Mode::Jump) { jumpDial(); return; }
+    if (mode == Mode::Tug) { tugSpin(0, clicks); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
       case Mode::Matrix: {                      // how fast the code falls, the drops already falling included
@@ -474,6 +481,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Invaders) { invadersDial(); return; }
     if (mode == Mode::Missile) { missileTurn(1, clicks); return; }
     if (mode == Mode::Jump) { jumpDial(); return; }
+    if (mode == Mode::Tug) { two = true; tugSpin(1, clicks); return; }   // a second player takes red from the computer
     int ac = clicks < 0 ? -clicks : clicks;
     float hi = hiEnd();
     auto scale = [&](float& v, float perClick, float lo, float top) {
@@ -1603,6 +1611,41 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // ---------- Tug of war ----------
+  // Spin a dial, either way: every step pulls. Each side's pull is its steps in about the last 0.4 s; the knot moves
+  // toward the side pulling less, faster the bigger the difference. Push it to the other side's end (the last 8%)
+  // and that round is yours. A round starts after a short breath with the knot in the middle. Until the second
+  // dial is turned, the computer pulls red: steady with a little wobble, stronger each round blue wins.
+  static constexpr float TUG_KEEP = 0.4f;
+  float tugGoal() const { float g = len * 0.08f; return g < 1 ? 1 : g; }
+  float tugRate(int s2) const { return tugPull[s2] / TUG_KEEP; }                     // steps per second
+  float tugCpu() const { return 22.0f + 10.0f * tugScore[0]; }
+  void tugNew() { tugScore[0] = tugScore[1] = 0; tugEnd = 0; tugRound(); }
+  void tugRound() { tugM = center(); tugPull[0] = tugPull[1] = 0; tugReady = 1.5f; tugRoundEnd = 0; }
+  void tugSpin(int s2, int clicks) {
+    if (tugReady > 0 || tugRoundEnd > 0 || tugEnd > 0) return;                        // only while a round is on
+    tugPull[s2] += (float)(clicks < 0 ? -clicks : clicks);
+  }
+  void stepTug(float dt) {
+    tugClock += dt;
+    float keep = expf(-dt / TUG_KEEP);
+    tugPull[0] *= keep; tugPull[1] *= keep;
+    if (tugEnd > 0) { tugEnd -= dt; if (tugEnd <= 0) tugNew(); return; }
+    if (tugRoundEnd > 0) { tugRoundEnd -= dt; if (tugRoundEnd <= 0) tugRound(); return; }
+    if (tugReady > 0) { tugReady -= dt; return; }
+    if (!two) tugPull[1] += tugCpu() * (0.85f + 0.3f * sinf(tugClock * 1.3f)) * dt;   // the computer's pull, spread smoothly
+    float v = (tugRate(0) - tugRate(1)) * len / 320.0f, most = len / 3.0f;
+    if (v > most) v = most;
+    if (v < -most) v = -most;
+    tugM += v * dt;
+    float g = tugGoal();
+    int who = tugM >= len - 1 - g ? 0 : (tugM <= g ? 1 : -1);
+    if (who >= 0) {
+      tugWho = who;
+      if (++tugScore[who] >= TUG_WIN) tugEnd = 4.0f; else tugRoundEnd = 1.8f;
+    }
+  }
+
   // ---------- Colour drop ----------
   int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
   int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
@@ -2093,6 +2136,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Invaders:   stepInvaders(dt); return;
       case Mode::Missile:    stepMissile(dt); return;
       case Mode::Jump:       stepJump(dt); return;
+      case Mode::Tug:        stepTug(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -2159,6 +2203,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Invaders: return sinceInput < 30.0f || invEnd > 0;
       case Mode::Missile:  return sinceInput < 30.0f || mcEnd > 0;
       case Mode::Jump:     return sinceInput < 30.0f || jmpEnd > 0;
+      case Mode::Tug:      return sinceInput < 30.0f || tugEnd > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -2803,6 +2848,62 @@ inline void renderJump(const Toy& t, uint8_t* px) {
   if (h > 0) span(at - h * 1.5f, at + 1 + h * 1.5f, me, 0.25f * h * fade);           // a halo while you're up
   span(at, at + 1, me, (0.4f + 0.6f * h) * fade);
 }
+// Tug of war: blue from LED 0 up to the knot, red from the far end down to it, each brighter toward the knot and
+// brighter still while that side is pulling hard; the knot white. Rounds won are brighter dots near each end.
+// A won round: the winner's colour sweeps the strip. The match: a rainbow for a person's win; the computer's win
+// just fades red.
+inline void renderTug(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  auto span = [&](float a, float b, RGB c, float v) {
+    if (v <= 0) return;
+    if (v > 1) v = 1;
+    int i0 = (int)floorf(a), i1 = (int)ceilf(b);
+    for (int i = i0; i < i1; i++) {
+      if (i < 0 || i >= n) continue;
+      float lo = i < a ? a : (float)i, hi = i + 1 > b ? b : (float)(i + 1), k = (hi - lo) * v;
+      if (k <= 0) continue;
+      uint8_t* o = px + i * 3;
+      int r = o[0] + (int)(c.r * k), g = o[1] + (int)(c.g * k), bl = o[2] + (int)(c.b * k);
+      o[0] = (uint8_t)(r > 255 ? 255 : r); o[1] = (uint8_t)(g > 255 ? 255 : g); o[2] = (uint8_t)(bl > 255 ? 255 : bl);
+    }
+  };
+  static const RGB SIDE[2] = {{0, 90, 255}, {255, 20, 0}};
+  if (t.tugEnd > 0) {
+    float age = 4.0f - t.tugEnd, f = t.tugEnd < 1.5f ? t.tugEnd / 1.5f : 1.0f;
+    if (t.tugWho == 1 && !t.two) { for (int i = 0; i < n; i++) span((float)i, (float)i + 1, SIDE[1], 0.3f * t.tugEnd / 4.0f); return; }
+    float reach = age / 1.5f * n;
+    for (int i = 0; i < n; i++) {
+      bool lit = t.tugWho == 0 ? i < reach : (n - 1 - i) < reach;                     // from the winner's end
+      if (lit) span((float)i, (float)i + 1, hsv((uint8_t)(i * 255 / (n > 1 ? n : 1)), 200), f);
+    }
+    return;
+  }
+  float m = t.tugM;
+  if (t.tugRoundEnd > 0) {                                                           // the winner's colour sweeps across
+    float age = 1.8f - t.tugRoundEnd, reach = age / 0.6f * n, f = t.tugRoundEnd < 0.6f ? t.tugRoundEnd / 0.6f : 1.0f;
+    for (int i = 0; i < n; i++) {
+      bool lit = t.tugWho == 0 ? i < reach : (n - 1 - i) < reach;
+      span((float)i, (float)i + 1, SIDE[t.tugWho], (lit ? 0.35f : 0.06f) * f);
+    }
+    return;
+  }
+  float push[2];
+  for (int s2 = 0; s2 < 2; s2++) { float r = t.tugRate(s2) / 80.0f; push[s2] = r > 1 ? 1 : r; }
+  float dim = t.tugReady > 0 ? 0.5f : 1.0f;
+  for (int i = 0; i < n; i++) {
+    float c = i + 0.5f;
+    int s2 = c < m ? 0 : 1;
+    float d = s2 ? (c - m) / (n - m > 1 ? n - m : 1) : (m - c) / (m > 1 ? m : 1);   // 0 at the knot, 1 at the end
+    span((float)i, (float)i + 1, SIDE[s2], (0.08f + 0.25f * (1 - d) + 0.3f * push[s2] * (1 - d)) * dim);
+  }
+  for (int s2 = 0; s2 < 2; s2++) for (int k = 0; k < t.tugScore[s2]; k++) {
+    float at = s2 ? (float)(n - 2 - 2 * k) : (float)(1 + 2 * k);
+    span(at, at + 1, SIDE[s2], 0.6f);
+  }
+  float knot = t.tugReady > 0 ? 0.4f + 0.3f * sinf(t.tugClock * 4.0f) : 0.85f;
+  span(m - 0.5f, m + 0.5f, RGB{255, 255, 255}, knot);
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -2975,6 +3076,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Invaders:   renderInvaders(t, px); return;
     case Mode::Missile:    renderMissile(t, px); return;
     case Mode::Jump:       renderJump(t, px); return;
+    case Mode::Tug:        renderTug(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
