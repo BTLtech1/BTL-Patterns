@@ -9,7 +9,7 @@
   const env = { sinf: Math.sin, cosf: Math.cos, expf: Math.exp, powf: Math.pow, exp2f: (x) => Math.pow(2, x), fminf: Math.min, fmaxf: Math.max };
 
   function module() {
-    if (!modPromise) modPromise = fetch("toys/toys.wasm").then(r => { if (!r.ok) throw new Error("toys.wasm " + r.status); return r.arrayBuffer(); })
+    if (!modPromise) modPromise = fetch("toys/toys.wasm", { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("toys.wasm " + r.status); return r.arrayBuffer(); })
       .then(b => WebAssembly.compile(b));
     return modPromise;
   }

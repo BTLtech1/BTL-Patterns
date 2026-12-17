@@ -6,7 +6,10 @@
 extern "C" void* memset(void* d, int c, size_t n) { unsigned char* p = (unsigned char*)d; while (n--) *p++ = (unsigned char)c; return d; }
 extern "C" void* memcpy(void* d, const void* s, size_t n) { unsigned char* p = (unsigned char*)d; const unsigned char* q = (const unsigned char*)s; while (n--) *p++ = *q++; return d; }
 
-static toy::Toy game;
+// Set up when the page loads, never again. If a field in toy::Toy has no starting value, the toy needs code to
+// set it up, and the wasm linker then reruns that before every call: the toy forgets everything each frame
+// (seen: every toy stuck on Ball). This line makes that a build error instead: give the field a value (= {}).
+[[clang::require_constant_initialization]] static toy::Toy game;
 static uint8_t px[1200 * 3];
 
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
