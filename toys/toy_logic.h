@@ -35,6 +35,7 @@ enum class Mode : uint8_t {
   Drop,     // colour drop: bars of random lengths fall onto a stack at LED 0; turn the dial to change the falling bar's colour; land it on the same colour and both pop, the rest drop down. The second dial drops it faster
   Stacker,  // a bar slides back and forth over the bar below; press any key (or flick a dial) to stop it. Only the part over the bar below stays; each level is shorter and faster. Ten levels wins
   Simon,    // the strip is four coloured sections; it glows a growing sequence and you repeat it on Keys 1-4 (Key 5 and up repeat the colours). Twenty in a row wins
+  Rhythm,   // coloured notes slide down the strip to a glowing zone at LED 0; press the matching key (Keys 1-4, the Simon colours) as each one lands. Five misses ends it; 64 notes wins. With the BTL Music app playing, the notes land on the music's beat
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -211,6 +212,15 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   uint8_t simState = 0;                            // 0 showing the sequence, 1 your turn, 2 got it all (a pause), 3 over (a miss or too slow), 4 the top
   float simClock = 0, simGlow[4] = {0, 0, 0, 0};    // seconds into the current step; how lit each section is
   int simMiss = -1;                                 // after a miss: the section you should have pressed
+  // Rhythm: the notes on the strip, when each lands (game clock), how fast it moves, and what happened to it
+  struct Note { float t, v, fx; uint8_t col, st; };   // st: 0 free, 1 coming, 2 hit (gone), 3 missed (fading on past)
+  static const int RHY_SLOTS = 16, RHY_ROUND = 16, RHY_TOTAL = 64, RHY_LIVES = 5;
+  static constexpr float RHY_WIN = 0.18f, RHY_MIN_GAP = 0.36f;   // (seconds: how early or late a press counts; the closest two notes ever are)
+  Note rhyN[RHY_SLOTS] = {};
+  float rhyClock = 0, rhyNext = 0, rhyBeatAt = -99, rhyGlow = 0, rhyEnd = 0;
+  uint8_t rhyGlowCol = 0, rhyGlowKind = 0;   // the zone's glow: 0 a hit (bright, the note's colour), 1 a miss (dim orange), 2 a key with no note near (faint)
+  int rhyMade = 0, rhyDone = 0, rhyHits = 0, rhyLives = RHY_LIVES, rhyLastCol = 0;
+  bool rhyWon = false;
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -252,6 +262,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       for (int s = 0; s < 2; s++) { iceOn[s] = false; iceReady[s] = 0; wallFirst[s] = wallLast[s] = -9; wallPushes[s] = 0; } pongChill = 0; }
     if (m == Mode::Stacker) stackerNew();
     if (m == Mode::Simon) simonNew();
+    if (m == Mode::Rhythm) { musBeatOn = false; musAge = 99; musBeatSec = 0.5f; rhyBeatAt = -99; rhythmNew(); }
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
@@ -265,18 +276,20 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // The pad's keys, for the games played on them: k = 0 is Key 1. While a mode that wantsKeys() plays, a key
   // going down comes here (at once, not when it's let go) instead of doing the key's own action.
-  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon; }
+  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon || mode == Mode::Rhythm; }
   void key(int k) {
     sinceInput = 0;
     (void)k;
     if (mode == Mode::Stacker) stackerStop();
     if (mode == Mode::Simon) simonKey(k < 0 ? 0 : k % 4);
+    if (mode == Mode::Rhythm) rhythmKey(k < 0 ? 0 : k % 4);
   }
 
   // clicks: already sign-corrected and accelerated by the caller
   void input(int clicks) {
     if (mode == Mode::Stacker) { stackerDial(); return; }
     sinceInput = 0;
+    if (mode == Mode::Rhythm) return;           // played on the keys only
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
       case Mode::Matrix: {                      // how fast the code falls, the drops already falling included
@@ -405,6 +418,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   void input2(int clicks) {
     if (mode == Mode::Stacker) { stackerDial(); return; }
     sinceInput = 0;
+    if (mode == Mode::Rhythm) return;
     int ac = clicks < 0 ? -clicks : clicks;
     float hi = hiEnd();
     auto scale = [&](float& v, float perClick, float lo, float top) {
@@ -839,7 +853,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   void musicLevels(float volume, float bass, float swell, uint8_t hue) {
     musVol = volume; musBass = bass; musSwell = swell; musHueTo = hue; musAge = 0;
   }
-  bool wantsMusic() const { return mode == Mode::Music || mode == Mode::MusicBars; }
+  bool wantsMusic() const { return mode == Mode::Music || mode == Mode::MusicBars || mode == Mode::Rhythm; }   // (Rhythm: only the beat)
   // ---------- Music bars ----------
   // The same app, drawn as a row of level meters. The strip is cut into musBars equal sections with dark LEDs
   // between them; each section is one bar that fills from its low end with how loud its pitch range is, bass in
@@ -883,6 +897,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   }
   // a beat lands now; pos = its place in the bar (0 = the "one")
   void musicBeat(uint8_t pos) {
+    if (mode == Mode::Rhythm) { rhyBeatAt = rhyClock; return; }
     if (mode != Mode::Music) return;
     musSinceBeat = 0;
     float c = center();
@@ -1167,6 +1182,82 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case 3: if (simClock > 2.5f) simonNew(); return;
       case 4: if (simClock > 4.0f) simonNew(); return;
     }
+  }
+
+  // ---------- Rhythm ----------
+  // Notes in the four Simon colours slide from the far end down to a zone at LED 0. Press the key of a note's
+  // colour as it reaches the zone (within RHY_WIN seconds either way): it's gone and the zone glows its colour.
+  // A wrong key, or a note that slides past, costs one of five lives (dots at the far end). 64 notes in four
+  // rounds of 16: two colours, then three, then four, closer together and faster each round. Notes are never
+  // closer than RHY_MIN_GAP, so the zone glows under 3 times a second. With the BTL Music app following a
+  // steady beat, notes are timed to land on its beats; without it, the game keeps its own beat.
+  int rhyLifeRoom() const { return len >= 30 ? 2 * RHY_LIVES + 2 : 0; }            // the far end, for the lives
+  float rhyZone() const { float z = len / 25.0f; return z < 2 ? 2 : z; }              // the zone: LEDs [0, rhyZone())
+  float rhyHit() const { return rhyZone() * 0.5f; }                                    // where a note lands
+  float rhyTop() const { float t = (float)(len - 1 - rhyLifeRoom()); return t < rhyHit() + 1 ? rhyHit() + 1 : t; }
+  float rhyTravel(int round) const { return 2.4f - 0.2f * round; }                    // seconds from the far end to the zone
+  int rhyRound(int note) const { int r = note / RHY_ROUND; return r > 3 ? 3 : r; }
+  bool rhySynced() const { return musBeatOn && musAge < 1.5f && rhyClock - rhyBeatAt < 2.5f * musBeatSec; }
+  void rhythmNew() {
+    for (auto& q : rhyN) q = Note{0, 0, 0, 0, 0};
+    rhyClock = 0; rhyGlow = 0; rhyEnd = 0; rhyWon = false;
+    rhyMade = rhyDone = rhyHits = 0; rhyLives = RHY_LIVES; rhyLastCol = 0;
+    rhyNext = rhyTravel(0) + 1.0f;                                                     // a moment before the first note lands
+  }
+  // When the note after the one landing at `prev` lands
+  float rhythmAfter(float prev, int note) {
+    int r = rhyRound(note);
+    float beat = rhySynced() ? musBeatSec : 60.0f / (96 + 8 * r);
+    if (beat < 0.25f) beat = 0.25f;
+    float u = rand01(), beats;
+    if (r == 0) beats = u < 0.2f ? 1 : 2;
+    else if (r == 1) beats = u < 0.5f ? 1 : 2;
+    else if (r == 2) beats = u < 0.25f ? 2 : 1;
+    else beats = u < 0.3f ? 0.5f : 1;
+    if (note % RHY_ROUND == 0) beats += 3;                                              // a breath between rounds
+    float t = prev + beats * beat;
+    if (rhySynced()) {                                                                  // on the music's beat (or half beat)
+      float grid = beat * 0.5f >= RHY_MIN_GAP ? beat * 0.5f : beat;
+      t = rhyBeatAt + floorf((t - rhyBeatAt) / grid + 0.5f) * grid;
+      while (t < prev + RHY_MIN_GAP) t += grid;
+    }
+    if (t < prev + RHY_MIN_GAP) t = prev + RHY_MIN_GAP;
+    return t;
+  }
+  void rhythmGlow(uint8_t col, uint8_t kind) { if (kind == 2 && rhyGlow > 0 && rhyGlowKind != 2) return; rhyGlow = 0.35f; rhyGlowCol = col; rhyGlowKind = kind; }
+  void rhythmJudged(bool hit, Note& q) {
+    rhyDone++;
+    if (hit) { q.st = 2; q.fx = 0; rhyHits++; rhythmGlow(q.col, 0); }
+    else { q.st = 3; q.fx = 0.4f; rhyLives--; rhythmGlow(q.col, 1); }
+    if (rhyLives <= 0) { rhyEnd = 2.5f; rhyWon = false; }
+    else if (rhyDone >= RHY_TOTAL) { rhyEnd = 4.0f; rhyWon = true; }
+  }
+  void rhythmKey(int c) {
+    sinceInput = 0;
+    if (rhyEnd > 0) return;
+    Note* first = nullptr;
+    for (auto& q : rhyN) if (q.st == 1 && (!first || q.t < first->t)) first = &q;
+    if (first && fabsf(first->t - rhyClock) <= RHY_WIN) rhythmJudged(first->col == c, *first);
+    else rhythmGlow((uint8_t)c, 2);                                                     // nothing there: a faint glow, no penalty
+  }
+  void stepRhythm(float dt) {
+    musAge += dt; if (musAge > 1.5f) musBeatOn = false;
+    if (rhyGlow > 0) rhyGlow -= dt;
+    if (rhyEnd > 0) { rhyEnd -= dt; if (rhyEnd <= 0) rhythmNew(); return; }
+    rhyClock += dt;
+    for (auto& q : rhyN) { if (q.st == 2) q.st = 0; if (q.st == 3) { q.fx -= dt; if (q.fx <= 0) q.st = 0; } }   // (a hit note's slot is free again)
+    while (rhyMade < RHY_TOTAL && rhyNext - rhyClock <= rhyTravel(rhyRound(rhyMade))) {   // send the next note on its way
+      Note* q = nullptr; for (auto& k : rhyN) if (k.st == 0) { q = &k; break; }
+      if (!q) break;
+      int r = rhyRound(rhyMade), cols = r == 0 ? 2 : (r == 1 ? 3 : 4);
+      int c = (int)(rand01() * cols); if (c >= cols) c = cols - 1;
+      if (r == 0 && rhyMade > 0 && c == rhyLastCol && rand01() < 0.4f) c = (c + 1) % cols;   // the first round mixes the two up
+      rhyLastCol = c;
+      *q = Note{rhyNext, (rhyTop() - rhyHit()) / rhyTravel(r), 0, (uint8_t)c, 1};
+      rhyMade++;
+      if (rhyMade < RHY_TOTAL) rhyNext = rhythmAfter(rhyNext, rhyMade);
+    }
+    for (auto& q : rhyN) if (q.st == 1 && rhyClock - q.t > RHY_WIN) { rhythmJudged(false, q); if (rhyEnd > 0) return; }   // slid past
   }
 
   // ---------- Colour drop ----------
@@ -1654,6 +1745,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Drop:       stepDrop(dt); return;
       case Mode::Stacker:    stepStacker(dt); return;
       case Mode::Simon:      stepSimon(dt); return;
+      case Mode::Rhythm:     stepRhythm(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -1715,6 +1807,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Drop:     return sinceInput < 30.0f || dropOver > 0;
       case Mode::Stacker:  return sinceInput < 30.0f || stkEnd > 0;
       case Mode::Simon:    return sinceInput < 30.0f || simState == 0 || simState >= 2;
+      case Mode::Rhythm:   return sinceInput < 30.0f || rhyEnd > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -2146,6 +2239,55 @@ inline void renderSimon(const Toy& t, uint8_t* px) {
     for (int i = a; i < b && i < n; i++) { uint8_t* o = px + i * 3; o[0] = c.r; o[1] = c.g; o[2] = c.b; }
   }
 }
+// Rhythm: the zone at LED 0 glows faintly white, and in a note's colour when you get it (dim orange for a miss).
+// Notes are short bars in their colour; a missed one slides on past the zone, fading. The lives are dots at the
+// far end. All 64 is a rainbow, like Simon; five misses fades everything out.
+inline void renderRhythm(const Toy& t, uint8_t* px) {
+  static const uint8_t HUE[4] = {85, 0, 40, 165};
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  auto span = [&](float a, float b, RGB c, float v) {          // adds [a, b), the end LEDs in part
+    if (v <= 0) return;
+    if (v > 1) v = 1;
+    int i0 = (int)floorf(a), i1 = (int)ceilf(b);
+    for (int i = i0; i < i1; i++) {
+      if (i < 0 || i >= n) continue;
+      float lo = i < a ? a : (float)i, hi = i + 1 > b ? b : (float)(i + 1), k = (hi - lo) * v;
+      if (k <= 0) continue;
+      uint8_t* o = px + i * 3;
+      int r = o[0] + (int)(c.r * k), g = o[1] + (int)(c.g * k), bl = o[2] + (int)(c.b * k);
+      o[0] = (uint8_t)(r > 255 ? 255 : r); o[1] = (uint8_t)(g > 255 ? 255 : g); o[2] = (uint8_t)(bl > 255 ? 255 : bl);
+    }
+  };
+  if (t.rhyEnd > 0 && t.rhyWon) {                              // all of them: a rainbow fills the strip, then fades
+    float age = 4.0f - t.rhyEnd, reach = age / 1.5f * n, f = t.rhyEnd < 1.5f ? t.rhyEnd / 1.5f : 1.0f;
+    for (int i = 0; i < n && i < reach; i++) span((float)i, (float)i + 1, hsv((uint8_t)(i * 255 / (n > 1 ? n : 1)), 200), f);
+    return;
+  }
+  float fade = t.rhyEnd > 0 ? t.rhyEnd / 2.5f : 1.0f;          // over: everything fades out
+  float z = t.rhyZone(), g = t.rhyGlow > 0 ? t.rhyGlow / 0.35f : 0;
+  span(0, z, RGB{255, 255, 255}, 0.07f * fade);
+  if (g > 0) {
+    if (t.rhyGlowKind == 0) span(0, z, hsv(HUE[t.rhyGlowCol & 3], 255), 0.9f * g);
+    else if (t.rhyGlowKind == 1) span(0, z, RGB{255, 70, 0}, 0.45f * g);
+    else span(0, z, hsv(HUE[t.rhyGlowCol & 3], 255), 0.22f * g);
+  }
+  int lr = t.rhyLifeRoom();
+  if (lr) for (int k = 0; k < Toy::RHY_LIVES; k++) {           // the lives, from the far end in
+    int i = n - 1 - 2 * k;
+    if (k < t.rhyLives) span((float)i, (float)i + 1, RGB{255, 255, 255}, 0.18f * fade);
+  }
+  float w = n / 40.0f; if (w < 1) w = 1; if (w > 6) w = 6;
+  float hit = t.rhyHit(), top = t.rhyTop() + 1;
+  for (auto& q : t.rhyN) {
+    if (q.st != 1 && q.st != 3) continue;
+    float at = hit + (q.t - t.rhyClock) * q.v, a = at - w * 0.5f, b = at + w * 0.5f;
+    if (b > top) b = top;                                      // (they come in from under the lives)
+    if (b <= a) continue;
+    float v = q.st == 1 ? 1.0f : 0.5f * q.fx / 0.4f;
+    span(a, b, hsv(HUE[q.col & 3], 255), v * fade);
+  }
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -2313,6 +2455,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Drop:       renderDrop(t, px); return;
     case Mode::Stacker:    renderStacker(t, px); return;
     case Mode::Simon:      renderSimon(t, px); return;
+    case Mode::Rhythm:     renderRhythm(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;

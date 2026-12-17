@@ -204,6 +204,15 @@
       "keys": 4,
       "how": "The strip glows a sequence of colours, one section at a time. Repeat it on Keys 1 to 4. Each round adds one more. Get twenty in a row to win",
       "looks": "The strip is split into four coloured sections, green, red, yellow and blue; one at a time they glow brighter in a growing sequence."
+    },
+    {
+      "mode": 26,
+      "id": "rhythm",
+      "name": "Rhythm",
+      "kind": "play",
+      "keys": 4,
+      "how": "Coloured notes slide down to the glowing zone at the start of the strip. Press the key of each note's colour as it lands: Key 1 green, Key 2 red, Key 3 yellow, Key 4 blue. Five misses ends it; catch all 64 to win. On the pad, with the BTL Music app playing, the notes land on the beat",
+      "looks": "Short bars of green, red, yellow and blue slide down the strip one after another into a faint white zone at the start, which glows in each bar's colour as it is caught. Five white dots at the far end are the lives."
     }
   ]
 }
