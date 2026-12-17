@@ -41,6 +41,7 @@ enum class Mode : uint8_t {
   Missile,  // missile command: your base is in the middle, missiles come in from both ends. The toy dial aims the left side, the second dial the right (until it's turned, the toy dial aims both); stop turning and a shot flies out and bursts there. Keys 1 and 2 fire too. Five waves wins; three hits ends it
   Jump,     // barrels roll down the strip at you; any key (or a flick of a dial) jumps, and you glow brighter while you're up. Clear 40 to win (they get faster); three bumps ends it
   Tug,      // tug of war: blue from LED 0, red from the far end, a white knot where they meet. Spin your dial (either way) as fast as you can to push the knot to the other end. The toy dial is blue; red is the computer until someone spins the second dial. First to 3 rounds
+  Lander,   // for a strip hung straight up: LED 0 is the ground and you fall; any key (or a flick of a dial) thrusts you up. Gates come one after another: the strip glows red except a gap, brighter as the gate nears; be in the gap when it passes. 30 gates wins; three crashes ends it
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -266,6 +267,12 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   static const int TUG_WIN = 3;
   float tugM = 0, tugPull[2] = {0, 0}, tugReady = 0, tugRoundEnd = 0, tugEnd = 0, tugClock = 0;
   int tugScore[2] = {0, 0}, tugWho = 0;            // rounds won (blue, red); who won the last round
+  // Lander: you (height, speed), the gate on its way (seconds until it passes, its gap), the one just passed, the game
+  static const int LAN_WIN = 30, LAN_LIVES = 3;
+  float lanY = 0, lanV = 0, lanGate = 0, lanGc = 0, lanGw = 0, lanPass = 0, lanPassC = 0, lanPassW = 0;
+  float lanHurt = 0, lanEnd = 0, lanFlame = 0, lanDialQuiet = 9;
+  int lanScore = 0, lanLives = LAN_LIVES;
+  bool lanWait = true, lanWon = false;              // waiting for the first thrust (you hover); won
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -312,6 +319,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Missile) missileNew();
     if (m == Mode::Jump) jumpNew();
     if (m == Mode::Tug) tugNew();
+    if (m == Mode::Lander) landerNew();
     if (m == Mode::Rhythm) { musBeatOn = false; musAge = 99; musBeatSec = 0.5f; rhyBeatAt = -99; rhythmNew(); }
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
@@ -326,7 +334,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // The pad's keys, for the games played on them: k = 0 is Key 1. While a mode that wantsKeys() plays, a key
   // going down comes here (at once, not when it's let go) instead of doing the key's own action.
-  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon || mode == Mode::Rhythm || mode == Mode::Invaders || mode == Mode::Missile || mode == Mode::Jump; }
+  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon || mode == Mode::Rhythm || mode == Mode::Invaders || mode == Mode::Missile || mode == Mode::Jump || mode == Mode::Lander; }
   void key(int k) {
     sinceInput = 0;
     (void)k;
@@ -336,6 +344,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Invaders) invadersFire();
     if (mode == Mode::Missile) missileFire(two ? (k < 0 ? 0 : k % 2) : 0);   // Key 1 the left side, Key 2 the right
     if (mode == Mode::Jump) jumpUp();
+    if (mode == Mode::Lander) landerThrust();
   }
 
   // clicks: already sign-corrected and accelerated by the caller
@@ -348,6 +357,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Missile) { missileTurn(0, clicks); return; }
     if (mode == Mode::Jump) { jumpDial(); return; }
     if (mode == Mode::Tug) { tugSpin(0, clicks); return; }
+    if (mode == Mode::Lander) { landerDial(); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
       case Mode::Matrix: {                      // how fast the code falls, the drops already falling included
@@ -482,6 +492,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Missile) { missileTurn(1, clicks); return; }
     if (mode == Mode::Jump) { jumpDial(); return; }
     if (mode == Mode::Tug) { two = true; tugSpin(1, clicks); return; }   // a second player takes red from the computer
+    if (mode == Mode::Lander) { landerDial(); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     float hi = hiEnd();
     auto scale = [&](float& v, float perClick, float lo, float top) {
@@ -1646,6 +1657,55 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // ---------- Lander ----------
+  // You fall; a thrust sets you rising (8% of the strip, at the top of the rise). The ground (LED 0) is
+  // a crash; the top just stops you. A gate passes every couple of seconds: in the last 1.5 s before it does, the
+  // strip outside its gap glows red, brighter as it comes. Be inside the gap as it passes. Each gate's gap is near
+  // the last one's, and gaps get narrower and gates closer as you go. 30 gates wins; three crashes ends it.
+  float lanG() const { return len * 1.2f; }                                           // gravity, LEDs/s^2
+  float lanKick() const { return sqrtf(2.0f * lanG() * len * 0.08f); }               // a thrust: rises 8% of the strip
+  float lanPeriod() const { float p = 2.4f - 0.03f * lanScore; return p < 1.5f ? 1.5f : p; }
+  float lanLead() const { float p = lanPeriod(); return p < 1.5f ? p : 1.5f; }
+  void landerNew() { lanScore = 0; lanLives = LAN_LIVES; lanEnd = 0; lanWon = false; lanPass = 0; lanGc = center(); landerGate(); landerReset(); }
+  void landerReset() { lanY = center(); lanV = 0; lanWait = true; lanGate = lanPeriod(); lanFlame = 0; }
+  void landerGate() {
+    float hw = len * (0.12f - 0.0015f * lanScore); if (hw < len * 0.075f) hw = len * 0.075f; if (hw < 1.5f) hw = 1.5f;
+    float lo = hw + 1, hi = len - 2 - hw;
+    float c = lanGc + (rand01() * 2 - 1) * len * 0.3f;                                 // not too far from the last gap
+    if (hi < lo) c = center(); else { if (c < lo) c = lo; if (c > hi) c = hi; }
+    lanGc = c; lanGw = hw; lanGate = lanPeriod();
+  }
+  void landerDial() { if (lanDialQuiet > 0.12f) landerThrust(); lanDialQuiet = 0; }
+  void landerThrust() {
+    sinceInput = 0;
+    if (lanEnd > 0) return;
+    lanWait = false; lanV = lanKick(); lanFlame = 0.25f;
+  }
+  void landerCrash() {
+    lanHurt = 1.0f;
+    if (--lanLives <= 0) { lanEnd = 2.5f; lanWon = false; return; }
+    landerReset();
+  }
+  void stepLander(float dt) {
+    lanDialQuiet += dt;
+    if (lanHurt > 0) lanHurt -= dt;
+    if (lanFlame > 0) lanFlame -= dt;
+    if (lanPass > 0) lanPass -= dt;
+    if (lanEnd > 0) { lanEnd -= dt; if (lanEnd <= 0) landerNew(); return; }
+    if (lanWait) { lanY = center() + sinf(hueDrift * 0.5f) * 0.3f; return; }           // hovering until the first thrust
+    lanV -= lanG() * dt;
+    lanY += lanV * dt;
+    if (lanY >= len - 1) { lanY = (float)(len - 1); if (lanV > 0) lanV = 0; }
+    if (lanY <= 0) { landerCrash(); return; }
+    if ((lanGate -= dt) <= 0) {                                                        // the gate passes
+      bool in = fabsf(lanY - lanGc) <= lanGw;
+      lanPassC = lanGc; lanPassW = lanGw; lanPass = 0.35f;
+      if (!in) { landerCrash(); return; }
+      if (++lanScore >= LAN_WIN) { lanEnd = 4.0f; lanWon = true; return; }
+      landerGate();
+    }
+  }
+
   // ---------- Colour drop ----------
   int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
   int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
@@ -2137,6 +2197,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Missile:    stepMissile(dt); return;
       case Mode::Jump:       stepJump(dt); return;
       case Mode::Tug:        stepTug(dt); return;
+      case Mode::Lander:     stepLander(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -2204,6 +2265,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Missile:  return sinceInput < 30.0f || mcEnd > 0;
       case Mode::Jump:     return sinceInput < 30.0f || jmpEnd > 0;
       case Mode::Tug:      return sinceInput < 30.0f || tugEnd > 0;
+      case Mode::Lander:   return sinceInput < 30.0f || lanEnd > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -2904,6 +2966,54 @@ inline void renderTug(const Toy& t, uint8_t* px) {
   float knot = t.tugReady > 0 ? 0.4f + 0.3f * sinf(t.tugClock * 4.0f) : 0.85f;
   span(m - 0.5f, m + 0.5f, RGB{255, 255, 255}, knot);
 }
+// Lander: you are a yellow dot with a short tail showing which way you're going; a thrust puts a small orange
+// flame under you. The ground (LED 0) is faint green. The coming gate: red outside its gap, from faint to bright
+// as it nears, the gap's edges a little brighter. A passed gate fades. A crash: you're soft red for a moment.
+// Gates passed show as a faint line of dots near the top, one per gate.
+inline void renderLander(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  auto span = [&](float a, float b, RGB c, float v) {
+    if (v <= 0) return;
+    if (v > 1) v = 1;
+    int i0 = (int)floorf(a), i1 = (int)ceilf(b);
+    for (int i = i0; i < i1; i++) {
+      if (i < 0 || i >= n) continue;
+      float lo = i < a ? a : (float)i, hi = i + 1 > b ? b : (float)(i + 1), k = (hi - lo) * v;
+      if (k <= 0) continue;
+      uint8_t* o = px + i * 3;
+      int r = o[0] + (int)(c.r * k), g = o[1] + (int)(c.g * k), bl = o[2] + (int)(c.b * k);
+      o[0] = (uint8_t)(r > 255 ? 255 : r); o[1] = (uint8_t)(g > 255 ? 255 : g); o[2] = (uint8_t)(bl > 255 ? 255 : bl);
+    }
+  };
+  if (t.lanEnd > 0 && t.lanWon) {
+    float age = 4.0f - t.lanEnd, reach = age / 1.5f * n, f = t.lanEnd < 1.5f ? t.lanEnd / 1.5f : 1.0f;
+    for (int i = 0; i < n && i < reach; i++) span((float)i, (float)i + 1, hsv((uint8_t)(i * 255 / (n > 1 ? n : 1)), 200), f);
+    return;
+  }
+  float fade = t.lanEnd > 0 ? t.lanEnd / 2.5f : 1.0f;
+  span(0, 1, RGB{40, 255, 60}, 0.12f * fade);
+  if (!t.lanWait && t.lanEnd <= 0) {
+    float lead = t.lanLead(), k = t.lanGate < lead ? 1.0f - t.lanGate / lead : 0;      // 0 far off, 1 passing now
+    if (k > 0) {
+      float v = 0.03f + 0.32f * k * k, a = t.lanGc - t.lanGw, b = t.lanGc + t.lanGw + 1;
+      span(1, a, RGB{255, 10, 0}, v); span(b, (float)n, RGB{255, 10, 0}, v);
+      span(a - 1, a, RGB{255, 60, 0}, v * 0.6f); span(b, b + 1, RGB{255, 60, 0}, v * 0.6f);
+    }
+  }
+  if (t.lanPass > 0) {
+    float v = 0.35f * t.lanPass / 0.35f, a = t.lanPassC - t.lanPassW, b = t.lanPassC + t.lanPassW + 1;
+    span(1, a, RGB{255, 10, 0}, v); span(b, (float)n, RGB{255, 10, 0}, v);
+  }
+  for (int k = 0; k < t.lanScore && 2 * k < n / 3; k++) span((float)(n - 1 - 2 * k), (float)(n - 2 * k), RGB{40, 255, 60}, 0.1f * fade);
+  RGB me = t.lanHurt > 0 ? RGB{255, 50, 20} : RGB{255, 200, 0};
+  float y = t.lanY, tail = -t.lanV * 0.05f;                                         // the tail trails behind your motion
+  if (tail > 3) tail = 3;
+  if (tail < -3) tail = -3;
+  if (fabsf(tail) > 0.3f) span(tail > 0 ? y + 1 : y + tail, tail > 0 ? y + 1 + tail : y, me, 0.25f * fade);
+  if (t.lanFlame > 0) span(y - 1.5f, y, RGB{255, 90, 0}, t.lanFlame / 0.25f * 0.6f);
+  span(y, y + 1, me, 0.95f * fade);
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -3077,6 +3187,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Missile:    renderMissile(t, px); return;
     case Mode::Jump:       renderJump(t, px); return;
     case Mode::Tug:        renderTug(t, px); return;
+    case Mode::Lander:     renderLander(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;

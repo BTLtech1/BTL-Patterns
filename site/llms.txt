@@ -23,6 +23,6 @@ The website builds its pages with scripts, so fetching a page gives you very lit
 
 ## Notes
 
-- 14 patterns and 31 toys at the time this file was built.
+- 14 patterns and 32 toys at the time this file was built.
 - Patterns marked `flashing` contain fast flashing and are never played automatically.
 - The code is open source: https://github.com/BTLtech1/BTL-Patterns

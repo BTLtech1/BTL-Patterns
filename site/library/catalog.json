@@ -687,6 +687,13 @@
    "kind": "play",
    "how": "Blue pushes from the start, red from the far end. Spin your dial as fast as you can, either way, to push the white knot to the other end. The toy dial is blue; red is the computer until someone spins the second dial. First to win 3 rounds",
    "looks": "The strip is blue from the start and red from the far end, meeting at a white knot that slides back and forth; each colour glows brighter near the knot and while its side pushes hard."
+  },
+  {
+   "id": "lander",
+   "name": "Lander",
+   "kind": "play",
+   "how": "Best on a strip hung straight up: the start is the ground. You fall; press a key (or flick a dial) to thrust up. Gates come one after another: the strip glows red except for a gap, brighter as the gate gets close. Be in the gap when it passes. Pass 30 gates to win; three crashes ends it",
+   "looks": "A yellow dot bobs up and down the strip, a little orange flame under it each time it thrusts; every couple of seconds the strip glows red except for a dark gap, brightening until the dot passes through."
   }
  ]
 }
