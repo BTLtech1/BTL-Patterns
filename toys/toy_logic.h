@@ -34,6 +34,7 @@ enum class Mode : uint8_t {
   Finder,   // for setting up: one bright LED you move with the dial (1 LED a click; the other dial 10) and the page says its number; faint ticks every 10, brighter every 50
   Drop,     // colour drop: bars of random lengths fall onto a stack at LED 0; turn the dial to change the falling bar's colour; land it on the same colour and both pop, the rest drop down. The second dial drops it faster
   Stacker,  // a bar slides back and forth over the bar below; press any key (or flick a dial) to stop it. Only the part over the bar below stays; each level is shorter and faster. Ten levels wins
+  Simon,    // the strip is four coloured sections; it glows a growing sequence and you repeat it on Keys 1-4 (Key 5 and up repeat the colours). Twenty in a row wins
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -203,6 +204,13 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float stkCut = 0, stkCutLo = 0, stkCutHi = 0;    // the part that fell off: seconds left of its fade, and where it was
   float stkEnd = 0; bool stkWon = false;           // the ending (a miss, or the top): seconds left of it
   float stkWait = 0, stkGood = 0, stkDialQuiet = 9;   // a pause before the next bar; the glow of a perfect stop; seconds since a dial turned
+  // Simon: the sequence, how far it's been shown or repeated, and what's happening now
+  static const int SIM_WIN = 20;
+  uint8_t simSeq[SIM_WIN] = {};                    // (filled: the browser build needs every field set, see toys.cpp)
+  int simLen = 0, simAt = 0;
+  uint8_t simState = 0;                            // 0 showing the sequence, 1 your turn, 2 got it all (a pause), 3 over (a miss or too slow), 4 the top
+  float simClock = 0, simGlow[4] = {0, 0, 0, 0};    // seconds into the current step; how lit each section is
+  int simMiss = -1;                                 // after a miss: the section you should have pressed
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -243,6 +251,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0;
       for (int s = 0; s < 2; s++) { iceOn[s] = false; iceReady[s] = 0; wallFirst[s] = wallLast[s] = -9; wallPushes[s] = 0; } pongChill = 0; }
     if (m == Mode::Stacker) stackerNew();
+    if (m == Mode::Simon) simonNew();
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
     if (m == Mode::Swarm) {
@@ -256,11 +265,12 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // The pad's keys, for the games played on them: k = 0 is Key 1. While a mode that wantsKeys() plays, a key
   // going down comes here (at once, not when it's let go) instead of doing the key's own action.
-  bool wantsKeys() const { return mode == Mode::Stacker; }
+  bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon; }
   void key(int k) {
     sinceInput = 0;
     (void)k;
     if (mode == Mode::Stacker) stackerStop();
+    if (mode == Mode::Simon) simonKey(k < 0 ? 0 : k % 4);
   }
 
   // clicks: already sign-corrected and accelerated by the caller
@@ -1113,6 +1123,52 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (stkPos > room) stkPos = room;
   }
 
+  // ---------- Simon ----------
+  // Four sections, each its own colour. The strip glows the sequence one section at a time (never faster than
+  // 3 a second), then it's your turn: press the keys in the same order. Get them all and the sequence grows by
+  // one. A wrong key, or 5 seconds without one, ends it: the section you should have pressed glows softly.
+  float simOn() const { float v = 0.5f - 0.015f * simLen; return v < 0.25f ? 0.25f : v; }       // how long each glow lasts
+  float simGap() const { float v = 0.2f - 0.005f * simLen; return v < 0.12f ? 0.12f : v; }      // dark between glows
+  void simonNew() {
+    simLen = 0; simMiss = -1; for (float& g : simGlow) g = 0;
+    simonGrow();
+    simClock = -0.8f;                              // a moment before the first glow
+  }
+  void simonGrow() {
+    if (simLen < SIM_WIN) simSeq[simLen++] = (uint8_t)((int)(rand01() * 4) & 3);
+    simState = 0; simAt = 0; simClock = -0.5f;
+  }
+  void simonKey(int c) {
+    sinceInput = 0;
+    if (simState != 1) return;                     // only on your turn
+    simGlow[c] = 1;
+    simClock = 0;
+    if (simSeq[simAt] != c) { simMiss = simSeq[simAt]; simState = 3; simClock = 0; return; }
+    if (++simAt >= simLen) {
+      if (simLen >= SIM_WIN) { simState = 4; simClock = 0; return; }
+      simState = 2; simClock = 0;
+    }
+  }
+  void stepSimon(float dt) {
+    for (float& g : simGlow) { g -= dt * 3.0f; if (g < 0) g = 0; }
+    simClock += dt;
+    switch (simState) {
+      case 0: {                                    // showing: each step is a glow, then a dark gap
+        float on = simOn(), step = on + simGap();
+        if (simClock < 0) return;
+        int k = (int)(simClock / step);
+        if (k >= simLen) { simState = 1; simAt = 0; simClock = 0; return; }
+        for (int c = 0; c < 4; c++) simGlow[c] = 0;   // sharp: the same colour twice is two glows, with dark between
+        if (simClock - k * step < on) simGlow[simSeq[k]] = 1;
+        return;
+      }
+      case 1: if (simClock > 5.0f) { simMiss = simSeq[simAt]; simState = 3; simClock = 0; } return;   // too slow
+      case 2: if (simClock > 0.9f) simonGrow(); return;
+      case 3: if (simClock > 2.5f) simonNew(); return;
+      case 4: if (simClock > 4.0f) simonNew(); return;
+    }
+  }
+
   // ---------- Colour drop ----------
   int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
   int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
@@ -1597,6 +1653,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Pong:       stepPong(dt * 0.5f); stepPong(dt * 0.5f); return;
       case Mode::Drop:       stepDrop(dt); return;
       case Mode::Stacker:    stepStacker(dt); return;
+      case Mode::Simon:      stepSimon(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -1657,6 +1714,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Pong:     return sinceInput < 20.0f || pongWin > 0;                 // the game waits a while for you, then the toy ends
       case Mode::Drop:     return sinceInput < 30.0f || dropOver > 0;
       case Mode::Stacker:  return sinceInput < 30.0f || stkEnd > 0;
+      case Mode::Simon:    return sinceInput < 30.0f || simState == 0 || simState >= 2;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -2060,6 +2118,34 @@ inline void renderStacker(const Toy& t, uint8_t* px) {
   if (t.stkCut > 0) span(t.stkCutLo, t.stkCutHi, t.stkEnd > 0 ? RGB{255, 30, 0} : hsv(hueOf(t.stkLevel > 0 ? t.stkLevel - 1 : 0), 255), t.stkCut / 0.6f * 0.8f);
   if (t.stkEnd <= 0) span(t.stkPos, t.stkPos + t.stkLen, hsv(hueOf(t.stkLevel), 255), t.stkWait > 0 ? 1.0f - t.stkWait / 0.35f * 0.7f : 1.0f);
 }
+// Simon: four sections (green, red, yellow, blue) with dark gaps; each always shows faintly, so you can see
+// which is which, and glows when it's shown or pressed. A miss: only the section you should have pressed, softly.
+inline void renderSimon(const Toy& t, uint8_t* px) {
+  static const uint8_t HUE[4] = {85, 0, 40, 165};
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  if (t.simState == 4) {                                       // twenty: a rainbow fills the strip, then fades
+    float age = t.simClock, reach = age / 1.5f * n, fade = age > 2.5f ? (4.0f - age) / 1.5f : 1.0f;
+    if (fade < 0) fade = 0;
+    for (int i = 0; i < n && i < reach; i++) { RGB c = hsv((uint8_t)(i * 255 / (n > 1 ? n : 1)), (uint8_t)(200 * fade)); uint8_t* o = px + i * 3; o[0] = c.r; o[1] = c.g; o[2] = c.b; }
+    return;
+  }
+  int gap = n / 40; if (gap < 1 && n >= 8) gap = 1;
+  for (int k = 0; k < 4; k++) {
+    int a = k * n / 4 + (k ? gap : 0), b = (k + 1) * n / 4 - (k < 3 ? gap : 0);
+    if (b <= a) b = a + 1;
+    float v;
+    if (t.simState == 3) {                                     // over: what it should have been, fading
+      float f = 1.0f - t.simClock / 2.5f; if (f < 0) f = 0;
+      v = k == t.simMiss ? 0.6f * f : 0;
+    } else {
+      v = 0.06f + 0.94f * t.simGlow[k];
+      if (t.simState == 1) v += 0.04f;                         // your turn: a little brighter, so you know
+    }
+    RGB c = hsv(HUE[k], (uint8_t)(255 * (v > 1 ? 1 : v)));
+    for (int i = a; i < b && i < n; i++) { uint8_t* o = px + i * 3; o[0] = c.r; o[1] = c.g; o[2] = c.b; }
+  }
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -2226,6 +2312,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Finder:     renderFinder(t, px); return;
     case Mode::Drop:       renderDrop(t, px); return;
     case Mode::Stacker:    renderStacker(t, px); return;
+    case Mode::Simon:      renderSimon(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
