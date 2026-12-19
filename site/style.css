@@ -145,8 +145,10 @@ ul.cautions li{color:var(--warn)}
 .toybar .keyrow{display:flex;flex-wrap:wrap;gap:6px}
 .toybar .keyrow[hidden]{display:none}
 .toybar .keyrow .btn{min-width:64px;touch-action:manipulation;user-select:none}
-.knobbox{display:flex;flex-direction:column;align-items:center;gap:4px}
+.knobbox{display:flex;flex-direction:column;align-items:center;align-self:flex-start;gap:4px}
 .knob{--rot:0deg;width:84px;height:84px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#2a2e34,#15171a);border:1px solid var(--line);position:relative;touch-action:none;cursor:grab;transform:rotate(var(--rot))}
+.knobhint{font-size:12px;line-height:1.25;text-align:center;text-wrap:balance;max-width:100px}
+@media (hover:none){.knobhint{display:none}}  /* a phone has no wheel */
 .knob:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .knob i{position:absolute;left:50%;top:8px;width:4px;height:22px;margin-left:-2px;border-radius:2px;background:var(--acc)}
 @media (max-width:600px){.toycanvas{height:140px}.knob{width:72px;height:72px}}

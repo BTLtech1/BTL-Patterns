@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.24.1";
+  const APP_VERSION = "0.24.2";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -1220,7 +1220,7 @@
     };
     return card;
   }
-  function knob(label, onClicks) {
+  function knob(label, onClicks, hint) {
     const k = h("div", { class: "knob", tabindex: 0, role: "slider", "aria-label": label + ": drag round, scroll, or use the arrow keys" }, h("i"));
     let g = null, rot = 0;
     const ang = (e) => { const r = k.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 57.3; };
@@ -1231,7 +1231,7 @@
     k.addEventListener("pointerup", up); k.addEventListener("pointercancel", up);
     k.addEventListener("wheel", e => { e.preventDefault(); turn(e.deltaY < 0 ? 2 : -2); }, { passive: false });
     k.addEventListener("keydown", e => { const n = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (n) { e.preventDefault(); turn(n * (e.shiftKey ? 5 : 1)); } });
-    return h("div", { class: "knobbox" }, k, h("div", { class: "muted", style: "font-size:13px" }, label));
+    return h("div", { class: "knobbox" }, k, h("div", { class: "muted", style: "font-size:13px" }, label), hint ? h("div", { class: "muted knobhint" }, hint) : null);
   }
   async function showToy(id) {
     setNav("library"); stopAll();   // toys live under the library now (no header link of their own)
@@ -1264,7 +1264,7 @@
     put(app, h("p", {}, h("a", { href: "#/toys" }, "← All the toys")),
       h("div", { class: "detail" },
         h("div", { class: "stage" }, canvas,
-          h("div", { class: "toybar" }, knob("Toy dial", n => pl && pl.toy.turn(n)), knob("Second dial", n => pl && pl.toy.turn2(n)), keyRow,
+          h("div", { class: "toybar" }, knob("Toy dial", n => pl && pl.toy.turn(n), "(use mouse scroll wheel)"), knob("Second dial", n => pl && pl.toy.turn2(n)), keyRow,
             h("div", { class: "actions" }, altBtn, h("button", { class: "btn", type: "button", onclick: start }, "Start again"), ledsSel, toyStar(t),
               t.kind === "music" ? h("label", { class: "muted", style: "display:flex;gap:6px;align-items:center;font-size:14px" }, "Sound",
                 h("select", { "data-sound": "1", "aria-label": "Sound", onchange: async e => { e.target.value = await setAudioMode(e.target.value); } },
