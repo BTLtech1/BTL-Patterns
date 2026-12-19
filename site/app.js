@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.24.2";
+  const APP_VERSION = "0.24.3";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -951,8 +951,8 @@
     const submit = opts.origin !== "library" ? h("button", { class: "btn", type: "button", onclick: () => { sendBox.hidden = !sendBox.hidden; if (!sendBox.hidden) fillSend(); } }, editing && opts.origin === "editor" ? "Send the new version to BTL" : "Send to BTL for the library") : null;
     function fillSend() {
       const nameIn = h("input", { type: "text", maxlength: 48, value: meta.name || "", required: true });
-      const authorIn = h("input", { type: "text", maxlength: 40, value: meta.author || "", placeholder: "Leave blank to stay anonymous" });
-      const descIn = h("textarea", { rows: 3, maxlength: 300, placeholder: "One or two sentences: its colours, mood, speed, and the shape it looks best on." }, meta.description || "");
+      const authorIn = h("input", { type: "text", maxlength: 40, value: meta.author === "me" ? "" : meta.author || "", placeholder: "Leave blank to stay anonymous" });
+      const descIn = h("textarea", { rows: 3, maxlength: 300, placeholder: "One or two sentences: its colours, mood, speed, and the shape it looks best on." }, [TEMPLATE, TOY_TEMPLATE].some(t => meta.description && t.includes(meta.description)) ? "" : meta.description || "");   // (not the example's own "me" and description)
       const picked = new Set((meta.tags || []).filter(t => BT.TAGS.includes(t)).slice(0, BT.MAX_TAGS));
       const tagBox = h("div", { class: "tagpick" });
       const paintTags = () => put(tagBox, BT.TAGS.map(t => h("button", { type: "button", class: "chip", "aria-pressed": picked.has(t) ? "true" : "false", onclick: () => {
@@ -1123,7 +1123,13 @@
         h("button", { class: "btn", type: "button", onclick: () => { box.remove(); startPlaying(); } }, "Play it"));
       root.prepend(box);
     };
-    return { root, player, fullCheck, startPlaying, askFirst };
+    // The send form, opened from elsewhere on the page (kept as it is if someone has started filling it in)
+    const openSend = () => {
+      if (sendBox.hidden) { sendBox.hidden = false; fillSend(); }
+      sendBox.scrollIntoView({ behavior: "smooth", block: "center" });
+      sendBox.querySelector("input").focus({ preventScroll: true });
+    };
+    return { root, player, fullCheck, startPlaying, askFirst, openSend };
   }
   function fmtNum(v, step) { const d = step >= 1 ? 0 : step >= 0.1 ? 1 : 2; return (+v).toFixed(d); }
 
@@ -1387,28 +1393,37 @@
       if (f.size > BT.MAX_BYTES) { toast("That file is too big for a pattern (" + f.size + " bytes)."); return; }
       f.text().then(t => { ta.value = t; store.set("draft", t); log("info", "Loaded file " + f.name, { bytes: f.size }); run(); });
     }
-    let current = null;
-    async function run() {
-      if (current) { current.player.stop(); current = null; }
+    let current = null, checked = null;                    // checked: the code that last passed, showing below
+    // send: open the send form once it has passed
+    async function run(send) {
       const text = ta.value;
+      if (send && (text.trim() === TEMPLATE.trim() || text.trim() === TOY_TEMPLATE.trim())) { toast("This is still the example. Change it or drop in your own pattern first, then send it."); return; }
+      if (send && current && checked === text) { current.openSend(); return; }
+      if (current) { current.player.stop(); current = null; }
+      checked = null;
       const p = BT.parse(text);
       const sc = BT.staticCheck(text);
       if (!p.meta || !sc.ok) {
         put(out, h("div", { class: "banner bad" }, h("b", {}, "Fix these first:"), h("ul", { class: "errors" }, sc.errors.map(e => h("li", {}, e)))));
+        if (send) out.scrollIntoView({ behavior: "smooth", block: "center" });
         log("warn", "Editor: static check failed", sc.errors);
         return;
       }
       put(out, h("p", { class: "muted" }, "Checking (a 20 second test run on 300 LEDs)…"));
       const v = patternView({ text, meta: p.meta, reviewed: false, origin: "editor" });
       current = v;
+      if (send) out.scrollIntoView({ behavior: "smooth", block: "center" });
       const r = await v.fullCheck;
+      if (current !== v) return;                           // pressed again meanwhile: that one shows
       put(out, v.root);
+      if (r.ok) checked = text;
       if (r.ok && r.flashing) v.askFirst();
       else if (r.ok) v.startPlaying();
       else {
         v.root.prepend(h("div", { class: "banner bad" }, h("b", {}, "Didn't pass. "), "See the Checks box for why. ",
           h("button", { class: "btn", type: "button", onclick: (e) => { e.target.closest(".banner").remove(); v.startPlaying(); } }, "Preview anyway")));
       }
+      if (send) { if (r.ok) v.openSend(); else out.scrollIntoView({ behavior: "smooth", block: "start" }); }
     }
     const ed = editing;
     const updBanner = ed ? h("div", { class: "banner" },
@@ -1424,11 +1439,12 @@
     put(app, 
       updBanner,
       h("h1", {}, ed ? "Send a new version" : "Make or check a pattern"),
-      h("p", { class: "muted prose" }, "Paste a pattern someone sent you, drop in a file, or write your own. It runs in a sandbox with no internet access, gets a 20 second test for flashing, speed and power, and then plays. Start a toy gives you one that's played with the dials: try it here, play it on your lights, then send it to BTL. ",
+      h("p", { class: "muted prose" }, "Paste a pattern someone sent you, drop in a file, or write your own. It runs in a sandbox with no internet access, gets a 20 second test for flashing, speed and power, and then plays. Send to BTL puts it forward for the library. Start a toy gives you one that's played with the dials: try it here, play it on your lights, then send it to BTL. ",
         h("a", { href: "#/about" }, "How patterns work")),
       h("div", { class: "cols", style: "margin:14px 0" }, drop,
         h("div", { class: "actions", style: "align-items:center" },
-          h("button", { class: "btn main", type: "button", onclick: run }, "Check and preview"),
+          h("button", { class: "btn main", type: "button", onclick: () => run() }, "Check and preview"),
+          h("button", { class: "btn", type: "button", title: "Checks it, then asks for a name and description. BTL looks at every pattern before it goes in the library", onclick: () => run(true) }, ed ? "Send the new version" : "Send to BTL"),
           h("button", { class: "btn", type: "button", onclick: () => { if (confirmReset()) { ta.value = TEMPLATE; store.set("draft", TEMPLATE); } } }, "Start over"),
           h("button", { class: "btn", type: "button", title: "A pattern you play with the dials", onclick: () => { if (confirmReset()) { ta.value = TOY_TEMPLATE; store.set("draft", TOY_TEMPLATE); run(); } } }, "Start a toy"))),
       ta, h("div", { style: "margin-top:18px" }, out));
