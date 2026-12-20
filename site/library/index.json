@@ -90,6 +90,12 @@
       "reviewed": true,
       "added": "2026-12-16",
       "version": "1.0.0"
+    },
+    {
+      "file": "rolling-wipe-ring.btlfx",
+      "reviewed": true,
+      "added": "2026-12-20",
+      "version": "1.0.0"
     }
   ]
 }

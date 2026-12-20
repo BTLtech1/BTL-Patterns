@@ -1,0 +1,60 @@
+/* btlfx {"btlfx": 1, "id": "rolling-wipe-ring", "name": "Rolling Wipe Ring", "version": "1.0.0", "author": "BTL",
+  "description": "Rolling Wipe for a ring. A band of changing colour starts somewhere on the ring, goes all the way round laying down a new solid colour, carries on a bit further and stops somewhere else. Each wipe picks a new place to start, a new place to stop and which way to go. The band always stands out from the colours it's sliding over.",
+  "looks": "A ring of one solid colour. A short band of changing colour appears at a random spot, travels round the ring leaving a different solid colour behind it, and stops at another spot. The next one starts somewhere else, sometimes going the other way.",
+  "tags": ["calm", "rainbow", "random"], "leds": 60,
+  "params": [
+    {"id": "wipe", "label": "Seconds per lap", "min": 1, "max": 20, "default": 4, "step": 0.5, "unit": "s"},
+    {"id": "band", "label": "Band width", "min": 0.03, "max": 0.5, "default": 0.12, "step": 0.01},
+    {"id": "roll", "label": "Colour roll speed", "min": 0.05, "max": 2, "default": 0.5, "step": 0.05},
+    {"id": "pause", "label": "Pause between wipes", "min": 0, "max": 5, "default": 0.5, "step": 0.1, "unit": "s"},
+    {"id": "way", "label": "Direction", "type": "choice", "options": ["Either way", "One way", "The other way"], "default": 0},
+    {"id": "past", "label": "Stop in a different place", "type": "toggle", "default": true},
+    {"id": "gap", "label": "Keep away from the solid colours", "min": 0.05, "max": 0.2, "default": 0.12, "step": 0.01},
+    {"id": "sat", "label": "Colour strength", "min": 0.4, "max": 1, "default": 1, "step": 0.05}
+  ]} */
+
+// Places on the ring run from 0 to 1 (and round again), counted along the LEDs.
+// The band's front travels `trip` laps from `start`: one to lay the new colour, the rest to stop somewhere else.
+// pos is how far it has gone, up to trip + band width (the tail has caught up with the front and the band is gone).
+let start = 0, dir = 1, trip = 1.4, pos = 0, oldHue = 0.6, newHue = 0.95, roll = 0, wait = 0;
+
+function part(v) { return v - Math.floor(v); }
+
+function plan(from) {
+  start = part(from + 0.25 + random() * 0.5);          // well away from where the last one stopped
+  dir = params.way === 1 ? 1 : params.way === 2 ? -1 : random() < 0.5 ? 1 : -1;
+  trip = params.past ? 1.2 + random() * 0.6 : 1;
+  pos = 0;
+}
+
+function setup() { plan(0); }
+
+function frame(dt) {
+  roll = part(roll + dt * params.roll);
+  if (wait > 0) {
+    wait -= dt;
+    if (wait <= 0) {
+      oldHue = newHue;
+      newHue = part(oldHue + 0.2 + random() * 0.6);    // at least a fifth of the way round the colour wheel
+      plan(start + dir * trip);
+    }
+    return;
+  }
+  pos += dt / params.wipe;
+  if (pos >= trip + params.band) { pos = trip + params.band; wait = Math.max(params.pause, 0.001); }
+}
+
+// The band's colour rolls round the colour wheel but skips the stretches near both solid colours.
+function bandHue() {
+  const g = params.gap, d = part(newHue - oldHue);
+  const a = Math.max(0, d - 2 * g), b = Math.max(0, 1 - d - 2 * g);
+  const r = roll * (a + b);
+  return r < a ? oldHue + g + r : oldHue + d + g + (r - a);
+}
+
+function pixel(i, x, y) {
+  const at = part((i / N - start) * dir);              // how far along the trip this LED is
+  const front = Math.min(pos, trip), tail = pos - params.band, s = params.sat;
+  if ((at <= front && at > tail) || (at + 1 <= front && at + 1 > tail)) hsv(bandHue(), s, 1);   // the band
+  else hsv(at <= tail ? newHue : oldHue, s, 1);        // wiped, or not reached yet
+}

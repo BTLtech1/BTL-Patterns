@@ -467,6 +467,41 @@
    ],
    "added": "2026-12-16",
    "file": "rolling-wipe.btlfx"
+  },
+  {
+   "id": "rolling-wipe-ring",
+   "name": "Rolling Wipe Ring",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "Rolling Wipe for a ring. A band of changing colour starts somewhere on the ring, goes all the way round laying down a new solid colour, carries on a bit further and stops somewhere else. Each wipe picks a new place to start, a new place to stop and which way to go. The band always stands out from the colours it's sliding over.",
+   "looks": "A ring of one solid colour. A short band of changing colour appears at a random spot, travels round the ring leaving a different solid colour behind it, and stops at another spot. The next one starts somewhere else, sometimes going the other way.",
+   "tags": [
+    "calm",
+    "rainbow",
+    "random"
+   ],
+   "seen": [
+    "fills the strip",
+    "still",
+    "changes colour"
+   ],
+   "colours": [
+    "blue",
+    "pink"
+   ],
+   "amps": 9.1,
+   "settings": [
+    "Seconds per lap",
+    "Band width",
+    "Colour roll speed",
+    "Pause between wipes",
+    "Direction",
+    "Stop in a different place",
+    "Keep away from the solid colours",
+    "Colour strength"
+   ],
+   "added": "2026-12-20",
+   "file": "rolling-wipe-ring.btlfx"
   }
  ],
  "toys": [

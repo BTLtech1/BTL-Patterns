@@ -1,4 +1,4 @@
-BTL pattern library: 14 light patterns and 33 toys for LED strips
+BTL pattern library: 15 light patterns and 33 toys for LED strips
 https://btlstudios.org/patterns/
 
 Each entry: name, link, what it looks like, what the checker saw, tags, settings.
@@ -130,6 +130,15 @@ Rolling Wipe (rolling-wipe)
   Tags: calm, rainbow, random
   Settings: Seconds per wipe; Band width; Colour roll speed; Pause between wipes; Keep away from the background colour; Colour strength; Other direction
   File: https://btlstudios.org/patterns/library/rolling-wipe.btlfx
+
+Rolling Wipe Ring (rolling-wipe-ring)
+  https://btlstudios.org/patterns/#/p/rolling-wipe-ring
+  Looks like: A ring of one solid colour. A short band of changing colour appears at a random spot, travels round the ring leaving a different solid colour behind it, and stops at another spot. The next one starts somewhere else, sometimes going the other way.
+  About: Rolling Wipe for a ring. A band of changing colour starts somewhere on the ring, goes all the way round laying down a new solid colour, carries on a bit further and stops somewhere else. Each wipe picks a new place to start, a new place to stop and which way to go. The band always stands out from the colours it's sliding over.
+  Measured: fills the strip, still, changes colour, blue, pink
+  Tags: calm, rainbow, random
+  Settings: Seconds per lap; Band width; Colour roll speed; Pause between wipes; Direction; Stop in a different place; Keep away from the solid colours; Colour strength
+  File: https://btlstudios.org/patterns/library/rolling-wipe-ring.btlfx
 
 TOYS (games and moving lights played with the BTL Macropad's dials)
 
