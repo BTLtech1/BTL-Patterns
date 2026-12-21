@@ -43,6 +43,7 @@ enum class Mode : uint8_t {
   Tug,      // tug of war: blue from LED 0, red from the far end, a white knot where they meet. Spin your dial (either way) as fast as you can to push the knot to the other end. The toy dial is blue; red is the computer until someone spins the second dial. First to 3 rounds
   Lander,   // for a strip hung straight up: LED 0 is the ground and you fall; any key (or a flick of a dial) thrusts you up. Gates come one after another: the strip glows red except a gap, brighter as the gate nears; be in the gap when it passes. 30 gates wins; three crashes ends it
   Kaboom,   // a bomber runs along the strip dropping things out of the sky; each shows where it will land, glowing brighter and sharper as it falls. Turn the dial to slide your bucket under it before it lands (the second dial moves it one LED a click). 50 caught wins; three that hit the ground ends it
+  Egg,      // for a strip hung straight up: an egg drips from the top and falls, faster and faster. The dial moves a cup; meet the egg gently, moving down with it (too fast together and it smashes), then carry it down to the bottom. 20 home wins; three smashed ends it
   Count
 };
 // Two modes are off the dial; their numbers stay so saved settings and keys for the other modes don't move.
@@ -282,6 +283,11 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   uint8_t kbCatchHue = 0;
   int kbCaught = 0, kbLives = KB_LIVES;
   bool kbWon = false;
+  // Egg catch: the egg (height, speed: up is +), the cup is pos/target (its top), and the game
+  static const int EG_LIVES = 3, EG_PER_LEVEL = 5, EG_LEVELS = 4;
+  float egY = 0, egV = 0, egPv = 0, egTv = 0, egLastT = 0, egGap = 0, egDrip = 0, egRest = 0, egSmash = 0, egSmashY = 0, egHome = 0, egEnd = 0;
+  int egScore = 0, egLives = EG_LIVES;
+  bool egLive = false, egRide = false, egWon = false;
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -330,6 +336,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Tug) tugNew();
     if (m == Mode::Lander) landerNew();
     if (m == Mode::Kaboom) kaboomNew();
+    if (m == Mode::Egg) eggNew();
     if (m == Mode::Rhythm) { musBeatOn = false; musAge = 99; musBeatSec = 0.5f; rhyBeatAt = -99; rhythmNew(); }
     if (m == Mode::Drop) { dropN = 0; dropFalling = false; dropPop = 0; dropOver = 0; dropFast = 0; dropScore = 0; dropNew(); }
     if (m == Mode::Pacman) { pmLevel = 1; pmDead = pmWin = pmClock = 0; pmBoost = 0; pmNewLevel(); }
@@ -369,6 +376,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Tug) { tugSpin(0, clicks); return; }
     if (mode == Mode::Lander) { landerDial(); return; }
     if (mode == Mode::Kaboom) { kaboomMove(clicks * stride()); return; }
+    if (mode == Mode::Egg) { eggMove(clicks * stride(1.0f)); return; }   // (a short strip: one LED a click, the egg is small too)
     int ac = clicks < 0 ? -clicks : clicks;
     switch (mode) {
       case Mode::Matrix: {                      // how fast the code falls, the drops already falling included
@@ -505,6 +513,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Tug) { two = true; tugSpin(1, clicks); return; }   // a second player takes red from the computer
     if (mode == Mode::Lander) { landerDial(); return; }
     if (mode == Mode::Kaboom) { kaboomMove((float)clicks); return; }   // fine moves: one LED a click
+    if (mode == Mode::Egg) { eggMove((float)clicks); return; }
     int ac = clicks < 0 ? -clicks : clicks;
     float hi = hiEnd();
     auto scale = [&](float& v, float perClick, float lo, float top) {
@@ -1779,6 +1788,74 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     }
   }
 
+  // ---------- Egg catch ----------
+  // For a strip hung straight up, LED 0 at the bottom. An egg forms at the top, drips off and falls, faster and faster.
+  // The dial moves a cup up and down (it can't reach the very top). Where they meet, what counts is how fast they come
+  // together: the cup moving down with the egg catches it softly; a cup standing still under a fast egg, or moving up
+  // into it, smashes it. Meet it high, where it's still slow. A caught egg stays in the cup; bring it down to the bottom
+  // and it's home.
+  // Every 5 home, eggs fall faster. 20 home wins; three smashed ends it.
+  int egLow() const { return len >= 30 ? 2 * EG_LIVES : 0; }                          // the lives, under the floor
+  float egW() const { float w = len / 30.0f; return w < 2 ? 2 : w; }                   // the cup's height
+  float egE() const { float e = len / 100.0f; return e < 1 ? 1 : e; }                  // the egg's
+  float egTopMax() const { float r = (len - 1) * 0.3f; if (r < 4) r = 4; float m = len - 1 - r; return m < 0 ? 0 : m; }   // room at the top to meet the egg
+  float egTopMin() const { float m = egLow() + egW(); float x = egTopMax(); return m < x ? m : x; }
+  int egLevel() const { int l = egScore / EG_PER_LEVEL; return l >= EG_LEVELS ? EG_LEVELS - 1 : l; }
+  float egG() const { return len * 0.2f * (1.0f + 0.15f * egLevel()); }                // gravity, LEDs a second a second
+  float egSafe() const { float v = len * 0.3f; return v < 3 ? 3 : v; }                                          // the hardest meeting an egg survives
+  float egDripTime() const { return 1.2f; }
+  float egCup() const { return egPv < egTv ? egPv : egTv; }                             // the cup's speed: as it moves, or as the dial turns
+  float egHit() const { float h = egCup() - egV; return h < 0 ? 0 : h; }               // how fast they'd meet now
+  void eggNext(float wait) { egLive = egRide = false; egGap = wait; egDrip = 0; egRest = 0; }
+  void eggNew() {
+    egScore = 0; egLives = EG_LIVES; egEnd = 0; egWon = false; egSmash = egHome = 0; egPv = egTv = 0;
+    place(egTopMax()); egLastT = target;
+    eggNext(1.0f);
+  }
+  void eggMove(float d) {
+    if (egEnd > 0) return;
+    target += d;
+    if (target < egTopMin()) target = egTopMin();
+    if (target > egTopMax()) target = egTopMax();
+  }
+  void stepEgg(float dt) {
+    if (egSmash > 0) egSmash -= dt;
+    if (egHome > 0) egHome -= dt;
+    float was = pos, k = dt * 25.0f; if (k > 1) k = 1;
+    pos += (target - pos) * k; if (fabsf(target - pos) < 0.02f) pos = target;
+    float pv = dt > 0 ? (pos - was) / dt : 0, a = dt / 0.05f; if (a > 1) a = 1;
+    egPv += (pv - egPv) * a;                                                           // the cup's speed, smoothed a little
+    float tv = dt > 0 ? (target - egLastT) / dt : 0, b = dt / 0.25f; if (b > 1) b = 1;
+    egTv += (tv - egTv) * b; egLastT = target;                                         // how fast the dial is turning (clicks come in steps)
+    if (egEnd > 0) { egEnd -= dt; if (egEnd <= 0) eggNew(); return; }
+    if (!egLive) {
+      if (egGap > 0) { egGap -= dt; return; }
+      if ((egDrip += dt) >= egDripTime()) { egLive = true; egY = (float)(len - 1); egV = 0; }
+      return;
+    }
+    if (egRide) {
+      egY = pos; egV = pv;                                                             // it stays in the cup
+      if (pos <= egTopMin() + 0.5f) {
+        if ((egRest += dt) >= 0.3f) {                                                  // home
+          egHome = 0.8f;
+          if (++egScore >= EG_PER_LEVEL * EG_LEVELS) { egEnd = 4.0f; egWon = true; egLive = false; return; }
+          eggNext(0.6f);
+        }
+      } else egRest = 0;
+      return;
+    }
+    egV -= egG() * dt;
+    float ny = egY + egV * dt;
+    if (ny > pos) { egY = ny; return; }
+    if (egHit() > egSafe()) {                                                          // too fast together: smashed
+      egSmash = 0.8f; egSmashY = pos;
+      if (--egLives <= 0) { egEnd = 2.5f; egWon = false; egLive = false; return; }
+      eggNext(1.0f);
+      return;
+    }
+    egRide = true; egY = pos; egV = pv; egRest = 0;                                    // caught
+  }
+
   // ---------- Colour drop ----------
   int dropUnit() const { int u = len / 50; return u < 1 ? 1 : (u > 6 ? 6 : u); }          // LEDs per block: bars are 1-4 blocks
   int dropTop() const { int n = 0; for (int i = 0; i < dropN; i++) n += dropLen[i]; return n; }
@@ -2272,6 +2349,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Tug:        stepTug(dt); return;
       case Mode::Lander:     stepLander(dt); return;
       case Mode::Kaboom:     stepKaboom(dt); return;
+      case Mode::Egg:        stepEgg(dt); return;
       case Mode::Pinball:    stepPinball(dt * 0.5f); stepPinball(dt * 0.5f); stepSparks(dt, 0, 0.3f); return;
       case Mode::Fusion:     stepFusion(dt * 0.5f); stepFusion(dt * 0.5f); stepSparks(dt, 0, 0.2f); return;   // two half-steps, so fast balls can't pass through each other
       default: break;
@@ -2341,6 +2419,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       case Mode::Tug:      return sinceInput < 30.0f || tugEnd > 0;
       case Mode::Lander:   return sinceInput < 30.0f || lanEnd > 0;
       case Mode::Kaboom:   return sinceInput < 30.0f || kbEnd > 0;
+      case Mode::Egg:      return sinceInput < 30.0f || egEnd > 0;
       default: break;
     }
     if (mode == Mode::Fireworks) {
@@ -3127,6 +3206,52 @@ inline void renderKaboom(const Toy& t, uint8_t* px) {
   }
   if (t.kbBoom > 0) { float k = t.kbBoom / 0.5f, r = 1 + (1 - k) * 4; span(t.kbBoomX + 0.5f - r, t.kbBoomX + 0.5f + r, RGB{255, 90, 0}, 0.6f * k); }
 }
+// Egg catch: the cup a pale blue bar with its top where the egg sits; the egg cream white, going red while it's
+// coming in too fast to survive the cup as it is; a smashed egg a yellow splash with white bits; an egg brought home
+// a gold glow at the bottom. Lives under the floor.
+inline void renderEgg(const Toy& t, uint8_t* px) {
+  int n = t.len;
+  memset(px, 0, (size_t)n * 3);
+  auto span = [&](float a, float b, RGB c, float v) {
+    if (v <= 0) return;
+    if (v > 1) v = 1;
+    int i0 = (int)floorf(a), i1 = (int)ceilf(b);
+    for (int i = i0; i < i1; i++) {
+      if (i < 0 || i >= n) continue;
+      float lo = i < a ? a : (float)i, hi = i + 1 > b ? b : (float)(i + 1), k = (hi - lo) * v;
+      if (k <= 0) continue;
+      uint8_t* o = px + i * 3;
+      int r = o[0] + (int)(c.r * k), g = o[1] + (int)(c.g * k), bl = o[2] + (int)(c.b * k);
+      o[0] = (uint8_t)(r > 255 ? 255 : r); o[1] = (uint8_t)(g > 255 ? 255 : g); o[2] = (uint8_t)(bl > 255 ? 255 : bl);
+    }
+  };
+  if (t.egEnd > 0 && t.egWon) {
+    float age = 4.0f - t.egEnd, reach = age / 1.5f * n, f = t.egEnd < 1.5f ? t.egEnd / 1.5f : 1.0f;
+    for (int i = 0; i < n && i < reach; i++) span((float)i, (float)i + 1, RGB{255, 200, 90}, f * 0.8f);
+    return;
+  }
+  float fade = t.egEnd > 0 ? t.egEnd / 2.5f : 1.0f;
+  if (t.egLow()) for (int k = 0; k < t.egLives; k++) span((float)(2 * k), (float)(2 * k + 1), RGB{255, 255, 255}, 0.18f * fade);
+  if (t.egHome > 0) span((float)t.egLow(), t.egTopMin() + t.egE(), RGB{255, 170, 40}, t.egHome / 0.8f);
+  span(t.pos - t.egW(), t.pos, RGB{80, 160, 255}, 0.45f * fade);
+  float e = t.egE();
+  RGB cream{255, 225, 170};
+  if (t.egLive) {
+    float bad = t.egRide ? 0 : t.egHit() / t.egSafe();                                // over 1: it would smash now
+    bad = bad < 0.6f ? 0 : (bad - 0.6f) / 0.6f; if (bad > 1) bad = 1;
+    RGB c{255, (uint8_t)(225 - 200 * bad), (uint8_t)(170 - 160 * bad)};
+    span(t.egY, t.egY + e, c, 0.95f);
+  } else if (t.egEnd <= 0 && t.egGap <= 0) {                                         // forming at the top
+    float f = t.egDrip / t.egDripTime(); if (f > 1) f = 1;
+    span(n - e * (0.4f + 0.6f * f), (float)n, cream, 0.15f + 0.8f * f);
+  }
+  if (t.egSmash > 0) {
+    float k = t.egSmash / 0.8f, r = 1 + (1 - k) * (2 + n / 40.0f);
+    span(t.egSmashY - r, t.egSmashY + r, RGB{255, 170, 0}, 0.7f * k);
+    span(t.egSmashY + r * 0.8f, t.egSmashY + r * 0.8f + 1, RGB{255, 255, 255}, k);
+    span(t.egSmashY - r * 0.8f - 1, t.egSmashY - r * 0.8f, RGB{255, 255, 255}, k);
+  }
+}
 inline void renderMusic(const Toy& t, uint8_t* px) {
   int n = t.len;
   if (t.musAge > 1.5f && t.musVol < 0.02f) {             // nothing from the app: a slow breathing dot in the middle says "listening"
@@ -3302,6 +3427,7 @@ inline void render(const Toy& t, uint8_t* px, float dt) {
     case Mode::Tug:        renderTug(t, px); return;
     case Mode::Lander:     renderLander(t, px); return;
     case Mode::Kaboom:     renderKaboom(t, px); return;
+    case Mode::Egg:        renderEgg(t, px); return;
     case Mode::Matrix:     renderMatrix(t, px); return;
     case Mode::Pong:       renderPong(t, px); return;
     case Mode::Fusion:     renderFusion(t, px); return;
