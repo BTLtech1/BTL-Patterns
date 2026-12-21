@@ -279,8 +279,8 @@
       "id": "egg-catch",
       "name": "Egg catch",
       "kind": "play",
-      "how": "Hang the strip straight up. An egg drips from the top and falls, faster and faster. Turn the dial to move your cup: meet the egg high and move down with it. If the two come together too fast it smashes; it glows red when it's coming in too hard. Carry each caught egg down to the bottom. Get 20 home to win; three smashed ends it",
-      "looks": "A cream white dot drips from the top of the strip and falls toward a pale blue bar, turning red when it's falling too fast; it either rides down in the bar or bursts into a yellow splash with white bits, and the bottom glows gold when one gets home."
+      "how": "Hang the strip straight up. An egg drips from the top and falls, faster and faster; each one is a different colour. Turn the dial to move your cup: meet the egg high and move down with it. If the two come together too fast it smashes; it glows red when it's coming in too hard. Carry each caught egg down to the bottom. Get 20 home to win; three smashed ends it",
+      "looks": "Coloured dots (yellow, green, teal, violet, pink, cream) drip one at a time from the top of the strip and fall toward a pale blue bar, turning red when they're falling too fast; each either rides down in the bar or bursts into a yellow splash, and the bottom glows in its colour when it gets home."
     }
   ]
 }

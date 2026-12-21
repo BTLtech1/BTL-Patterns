@@ -288,6 +288,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float egY = 0, egV = 0, egPv = 0, egTv = 0, egLastT = 0, egGap = 0, egDrip = 0, egRest = 0, egSmash = 0, egSmashY = 0, egHome = 0, egEnd = 0;
   int egScore = 0, egLives = EG_LIVES;
   bool egLive = false, egRide = false, egWon = false;
+  uint8_t egCol = 0, egHomeCol = 0, egSmashCol = 0;      // which of EG_COLS (the egg falling now, the last one home, the last smashed)
   bool alt2 = false;         // Draw & erase: the second dial sets the trail length instead of driving the eraser
   bool hasAlt() const { return mode == Mode::Toggle || mode == Mode::Matrix || mode == Mode::Finder; }   // modes where a click of the second dial does something
   // (Draw & erase: the second dial sets the trail length; Matrix: the second dial sets the tail length; LED finder: red light instead of white)
@@ -1789,7 +1790,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   }
 
   // ---------- Egg catch ----------
-  // For a strip hung straight up, LED 0 at the bottom. An egg forms at the top, drips off and falls, faster and faster.
+  // For a strip hung straight up, LED 0 at the bottom. An egg (each one a colour) forms at the top, drips off and falls, faster and faster.
   // The dial moves a cup up and down (it can't reach the very top). Where they meet, what counts is how fast they come
   // together: the cup moving down with the egg catches it softly; a cup standing still under a fast egg, or moving up
   // into it, smashes it. Meet it high, where it's still slow. A caught egg stays in the cup; bring it down to the bottom
@@ -1806,7 +1807,19 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   float egDripTime() const { return 1.2f; }
   float egCup() const { return egPv < egTv ? egPv : egTv; }                             // the cup's speed: as it moves, or as the dial turns
   float egHit() const { float h = egCup() - egV; return h < 0 ? 0 : h; }               // how fast they'd meet now
-  void eggNext(float wait) { egLive = egRide = false; egGap = wait; egDrip = 0; egRest = 0; }
+  // Eggs come in colours (never red, which is the "too fast" warning, nor the cup's blue); the last one is cream.
+  static const int EG_NCOLS = 7;
+  static RGB egColour(int k) {
+    static const uint8_t hues[EG_NCOLS - 1] = {40, 64, 90, 115, 205, 222};   // yellow, lime, green, teal, violet, magenta
+    if (k < 0 || k >= EG_NCOLS - 1) return RGB{255, 225, 170};
+    RGB c = hsv(hues[k], 255);
+    return RGB{(uint8_t)(c.r * 0.85f + 38), (uint8_t)(c.g * 0.85f + 38), (uint8_t)(c.b * 0.85f + 38)};   // a little white: egg-like, not neon
+  }
+  void eggNext(float wait) {
+    egLive = egRide = false; egGap = wait; egDrip = 0; egRest = 0;
+    uint8_t k = (uint8_t)(rand01() * (EG_NCOLS - 1)); if (k >= EG_NCOLS - 1) k = EG_NCOLS - 2;
+    egCol = k >= egCol ? k + 1 : k;                                                   // a different colour from the last one
+  }
   void eggNew() {
     egScore = 0; egLives = EG_LIVES; egEnd = 0; egWon = false; egSmash = egHome = 0; egPv = egTv = 0;
     place(egTopMax()); egLastT = target;
@@ -1837,7 +1850,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       egY = pos; egV = pv;                                                             // it stays in the cup
       if (pos <= egTopMin() + 0.5f) {
         if ((egRest += dt) >= 0.3f) {                                                  // home
-          egHome = 0.8f;
+          egHome = 0.8f; egHomeCol = egCol;
           if (++egScore >= EG_PER_LEVEL * EG_LEVELS) { egEnd = 4.0f; egWon = true; egLive = false; return; }
           eggNext(0.6f);
         }
@@ -1848,7 +1861,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     float ny = egY + egV * dt;
     if (ny > pos) { egY = ny; return; }
     if (egHit() > egSafe()) {                                                          // too fast together: smashed
-      egSmash = 0.8f; egSmashY = pos;
+      egSmash = 0.8f; egSmashY = pos; egSmashCol = egCol;
       if (--egLives <= 0) { egEnd = 2.5f; egWon = false; egLive = false; return; }
       eggNext(1.0f);
       return;
@@ -3206,9 +3219,9 @@ inline void renderKaboom(const Toy& t, uint8_t* px) {
   }
   if (t.kbBoom > 0) { float k = t.kbBoom / 0.5f, r = 1 + (1 - k) * 4; span(t.kbBoomX + 0.5f - r, t.kbBoomX + 0.5f + r, RGB{255, 90, 0}, 0.6f * k); }
 }
-// Egg catch: the cup a pale blue bar with its top where the egg sits; the egg cream white, going red while it's
-// coming in too fast to survive the cup as it is; a smashed egg a yellow splash with white bits; an egg brought home
-// a gold glow at the bottom. Lives under the floor.
+// Egg catch: the cup a pale blue bar with its top where the egg sits; each egg its own colour, going red while it's
+// coming in too fast to survive the cup as it is; a smashed egg a yellow splash with bits of shell in its colour; an
+// egg brought home a glow of its colour at the bottom. Lives under the floor.
 inline void renderEgg(const Toy& t, uint8_t* px) {
   int n = t.len;
   memset(px, 0, (size_t)n * 3);
@@ -3232,24 +3245,24 @@ inline void renderEgg(const Toy& t, uint8_t* px) {
   }
   float fade = t.egEnd > 0 ? t.egEnd / 2.5f : 1.0f;
   if (t.egLow()) for (int k = 0; k < t.egLives; k++) span((float)(2 * k), (float)(2 * k + 1), RGB{255, 255, 255}, 0.18f * fade);
-  if (t.egHome > 0) span((float)t.egLow(), t.egTopMin() + t.egE(), RGB{255, 170, 40}, t.egHome / 0.8f);
+  if (t.egHome > 0) span((float)t.egLow(), t.egTopMin() + t.egE(), Toy::egColour(t.egHomeCol), t.egHome / 0.8f);
   span(t.pos - t.egW(), t.pos, RGB{80, 160, 255}, 0.45f * fade);
   float e = t.egE();
-  RGB cream{255, 225, 170};
+  RGB col = Toy::egColour(t.egCol);
   if (t.egLive) {
     float bad = t.egRide ? 0 : t.egHit() / t.egSafe();                                // over 1: it would smash now
     bad = bad < 0.6f ? 0 : (bad - 0.6f) / 0.6f; if (bad > 1) bad = 1;
-    RGB c{255, (uint8_t)(225 - 200 * bad), (uint8_t)(170 - 160 * bad)};
+    RGB c{(uint8_t)(col.r + (255 - col.r) * bad), (uint8_t)(col.g * (1 - bad)), (uint8_t)(col.b * (1 - bad))};   // towards red
     span(t.egY, t.egY + e, c, 0.95f);
   } else if (t.egEnd <= 0 && t.egGap <= 0) {                                         // forming at the top
     float f = t.egDrip / t.egDripTime(); if (f > 1) f = 1;
-    span(n - e * (0.4f + 0.6f * f), (float)n, cream, 0.15f + 0.8f * f);
+    span(n - e * (0.4f + 0.6f * f), (float)n, col, 0.15f + 0.8f * f);
   }
   if (t.egSmash > 0) {
     float k = t.egSmash / 0.8f, r = 1 + (1 - k) * (2 + n / 40.0f);
     span(t.egSmashY - r, t.egSmashY + r, RGB{255, 170, 0}, 0.7f * k);
-    span(t.egSmashY + r * 0.8f, t.egSmashY + r * 0.8f + 1, RGB{255, 255, 255}, k);
-    span(t.egSmashY - r * 0.8f - 1, t.egSmashY - r * 0.8f, RGB{255, 255, 255}, k);
+    span(t.egSmashY + r * 0.8f, t.egSmashY + r * 0.8f + 1, Toy::egColour(t.egSmashCol), k);
+    span(t.egSmashY - r * 0.8f - 1, t.egSmashY - r * 0.8f, Toy::egColour(t.egSmashCol), k);
   }
 }
 inline void renderMusic(const Toy& t, uint8_t* px) {
