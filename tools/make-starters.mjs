@@ -14,9 +14,11 @@ import { boardFile } from "../site/board/btlc.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BT = createRequire(import.meta.url)(path.join(root, "site/engine/btlfx-core.js"));
 // Never one that flashes: these play on a board nobody has set up yet. The light holds 8, so it gets 4 and
-// keeps 4 places free; the pad holds 12.
+// keeps 4 places free; the pad holds 12 and gets 8. The classic ESP32 pad has no room for all of those: it
+// builds with STARTERS_FEW and gets the first four.
 export const LIGHT = ["candle", "aurora", "fireflies", "ocean-waves"];
-export const PAD = ["candle", "aurora", "amber-ember", "fireflies", "ocean-waves", "rainbow-comet", "rolling-wipe", "btl-hourglass"];
+export const PAD = [...LIGHT, "amber-ember", "rainbow-comet", "rolling-wipe", "btl-hourglass"];
+const FEW = LIGHT.length;
 
 export function header(ids) {
   let out = `// The patterns a brand new board starts with. Made by tools/make-starters.mjs in BTL-Patterns: don't edit by hand.
@@ -36,11 +38,13 @@ struct Starter { const char* id; const uint8_t* data; size_t len; };
     const r = boardFile(p.body, p.headerLines, p.meta, BT.defaultParams(p.meta), false);
     if (!r.ok) throw new Error(id + ": " + r.errors[0].msg);
     const lines = [];
+    if (i === FEW) { out += "#ifndef STARTERS_FEW\n"; rows.push("#ifndef STARTERS_FEW"); }
     for (let k = 0; k < r.file.length; k += 32) lines.push("  " + Array.from(r.file.slice(k, k + 32)).join(","));
     out += `// ${p.meta.name}\nstatic const uint8_t P${i}[] PROGMEM = {\n${lines.join(",\n")}};\n`;
     rows.push(`  {"${id}", P${i}, sizeof(P${i})},`);
   });
-  return out + `static const Starter ALL[] = {\n${rows.join("\n")}\n};\nstatic const int COUNT = ${ids.length};\n}  // namespace starters\n`;
+  if (ids.length > FEW) { out += "#endif\n"; rows.push("#endif"); }
+  return out + `static const Starter ALL[] = {\n${rows.join("\n")}\n};\nstatic const int COUNT = sizeof(ALL) / sizeof(ALL[0]);\n}  // namespace starters\n`;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

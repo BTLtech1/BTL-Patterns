@@ -111,5 +111,5 @@ static const Starter ALL[] = {
   {"fireflies", P2, sizeof(P2)},
   {"ocean-waves", P3, sizeof(P3)},
 };
-static const int COUNT = 4;
+static const int COUNT = sizeof(ALL) / sizeof(ALL[0]);
 }  // namespace starters
