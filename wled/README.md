@@ -21,6 +21,16 @@ Status: **running on a real light** (ESP32-C3, 100 LEDs, WLED 16.0.1, December 2
   - or pick `.btlp` files on `http://<light>/btl`;
   - or use WLED's file page (`/edit`): the add-on looks for changed files every 5 seconds.
   WLED's own page reads the effect list when it loads, so reload it to see a new pattern.
+- **A brand new light starts with four patterns** (Candle, Aurora, Fireflies, Ocean Waves), so it can play something
+  with no internet. They go on once, the first time a blank or erased board starts. An update never adds them to a
+  light already in use, and one you remove stays removed. They are board files in
+  `btl_patterns/starters.h`, made by `node tools/make-starters.mjs` (run it when one of those patterns changes; the
+  tests check it).
+- **The board's button (BOOT):** press = lights on/off, press twice quickly = the next BTL pattern. Holding it does what
+  WLED does (over 5 seconds opens the light's own Wi-Fi, over 10 erases everything). If you gave the double press a
+  preset in WLED (Config > Time & Macros), that wins. While there is a pattern on the light, a single press waits a
+  third of a second to see if a second one follows. On the ESP32-C3, BOOT is pin 9: new lights use it, a light set up
+  before 0.4.0 keeps the button pin it has (Config > LED Preferences).
 - Up to 8 patterns are listed. WLED only lets effects be added while it starts, so the add-on adds 8 slots
   then (hidden while empty) and fills them from the files. Which file sits in which slot is kept in
   `/btl.json` on the light, so presets keep pointing at the same pattern after a restart.

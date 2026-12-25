@@ -14,7 +14,7 @@ BTL Patterns: a library of light patterns for WLED strips, a browser page that p
 - `tools/build-index.mjs`: rebuilds `site/library/index.json` from the files (dates, version, flashing). CI runs it after merges to main and commits the result; contributors only add the `.btlfx` file.
 - `tests/`: `node --test tests/btlfx.test.mjs`.
 - `site/board/btlc.mjs` (+ `vendor/acorn.mjs`): turns a pattern into board code and `.btlp` board files. `board/btlvm.h`: the C++ player (the pad keeps a copy; change it here). `tools/board-check.mjs`: runs both side by side. Rules for authors: [docs/BOARDS.md](docs/BOARDS.md). The player page (`site/player.js`) answers `compile {route}` with `compiled {id, name, file}` for the pad's "Save to my pad".
-- `wled/`: the WLED add-on that plays `.btlp` files as WLED effects ([wled/README.md](wled/README.md)). `wled/host/` is a stand-in for WLED so the add-on is tested on a computer; `wled/install.sh` copies it (and `board/btlvm.h`) into a WLED source folder. `tools/btlp.mjs` makes `.btlp` files from the command line. Runs on a real ESP32-C3 light (100 LEDs).
+- `wled/`: the WLED add-on that plays `.btlp` files as WLED effects ([wled/README.md](wled/README.md)). `wled/host/` is a stand-in for WLED so the add-on is tested on a computer; `wled/install.sh` copies it (and `board/btlvm.h`) into a WLED source folder. `tools/btlp.mjs` makes `.btlp` files from the command line. `tools/make-starters.mjs` makes the patterns a brand new light or pad starts with (`wled/btl_patterns/starters.h`, and with `--pad=` the pad's `starters.h`): run both when one of those patterns changes. Runs on a real ESP32-C3 light (100 LEDs).
 
 ## Playing on real lights
 

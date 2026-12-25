@@ -298,6 +298,20 @@ test("WLED add-on: files become effects without a restart, sliders are the patte
   const run = spawnSync(exe, [files, src], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(run.stdout, /all good/);
+  // a brand new light: the starter patterns and the button, then the same light started again
+  const fresh = path.join(dir, "new"); mkdirSync(fresh);
+  for (const how of ["new", "again"]) {
+    const r = spawnSync(exe, [fresh, how], { encoding: "utf8" });
+    assert.equal(r.status, 0, how + ": " + r.stdout + r.stderr);
+    assert.match(r.stdout, /all good/);
+  }
+});
+test("starter patterns: the light's file is up to date, and none of them flash", async () => {
+  const s = await import("../tools/make-starters.mjs");
+  assert.equal(readFileSync(path.join(root, "wled/btl_patterns/starters.h"), "utf8").replace(/\r\n/g, "\n"), s.header(s.LIGHT), "run node tools/make-starters.mjs");
+  for (const id of new Set([...s.LIGHT, ...s.PAD])) {
+    assert.equal(BT.check(lib(id + ".btlfx"), compile, { N: 60, seconds: 4 }).flashing, false, id + " must not flash");
+  }
 });
 test("WLED add-on: the light's page is valid and board files carry the settings", async () => {
   const page = readFileSync(path.join(root, "wled/btl_patterns/btl_page.h"), "utf8");

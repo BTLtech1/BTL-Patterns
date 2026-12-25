@@ -1,5 +1,7 @@
 // Runs the BTL add-on against the stand-in WLED.
 //   test <empty folder that plays the light's storage> <folder with .btlp files to add>
+//   test <empty folder> new          a brand new light: the starter patterns, and the button
+//   test <the same folder> again     that light started again after one pattern was removed
 #define BTL_HOST_TEST 1
 #include "../btl_patterns/btl_patterns.cpp"
 #include <filesystem>
@@ -26,9 +28,53 @@ static void defaults(Segment& s, const char* line) {     // what WLED does when 
 }
 static void add(const std::string& from, const std::string& name) { fs::copy_file(from + "/" + name, shim::fsRoot + "/" + name, fs::copy_options::overwrite_existing); }
 
+static void wait(int ms) { for (int i = 0; i < ms; i += 10) { shim::nowMs += 10; wledButton(); } }
+static void press(int ms) { shim::pinDown = true; wait(ms); shim::pinDown = false; wait(10); }
+static const char* playing() { for (size_t i = 0; i < strip.names.size(); i++) if (200 + i == strip.segs[0].mode) return strip.names[i]; return "-"; }
+
+static int newLight() {
+  theUsermod->setup();
+  CHECK(shown() == 4 && find("Candle") >= 0 && find("Aurora") >= 0 && find("Fireflies") >= 0 && find("Ocean Waves") >= 0, "a new light starts with the four starter patterns");
+  CHECK(extraFiles == 0 && fs::exists(shim::fsRoot + "/btl.json"), "and room for four more");
+  for (const char* n : {"Candle", "Aurora", "Fireflies", "Ocean Waves"}) {
+    Segment& s = strip.segs[0]; s = Segment(); int m = find(n); defaults(s, strip.names[m]);
+    int most = 0; for (int k = 0; k < 30; k++) { run(m, 0, 10); int l = lit(s); if (l > most) most = l; }
+    CHECK(most > 0 && !lastErr[0], n);
+  }
+  // the button: single = on/off, double = the next pattern, round and round
+  strip.segs[0] = Segment(); bri = 128;
+  press(100); CHECK(shim::shorts == 0, "a single press waits to see if a second follows");
+  wait(400); CHECK(shim::shorts == 1 && bri == 0 && !strcmp(playing(), "-"), "then turns the light off");
+  press(100); wait(400); CHECK(shim::shorts == 2 && bri == 128, "and on again");
+  std::string seen;
+  for (int i = 0; i < 4; i++) { press(100); wait(100); press(100); wait(500); seen += std::string(playing()).substr(0, 10) + "|"; CHECK(strncmp(playing(), "BTL ", 4) == 0, "a double press plays a pattern"); }
+  printf("  double presses: %s\n", seen.c_str());
+  const char* first = nullptr; { std::string a = seen.substr(0, seen.find('|')); press(100); wait(100); press(100); wait(500); first = playing(); CHECK(std::string(first).substr(0, 10) == a, "after the last it starts over"); }
+  CHECK(shim::shorts == 2 && bri == 128, "without turning the light off");
+  press(100); wait(400); CHECK(bri == 0, "off");
+  strip.segs[0].on = false; press(100); wait(100); press(100); wait(500); CHECK(bri == 128 && strip.segs[0].on, "a double press on a dark light turns it on");
+  int was = shim::shorts; uint8_t mode = strip.segs[0].mode;
+  press(1500); wait(500); CHECK(shim::longs == 1 && shim::shorts == was && strip.segs[0].mode == mode, "holding it stays WLED's");
+  press(100); wait(100); press(1500); wait(500); CHECK(shim::longs == 2 && shim::shorts == was && strip.segs[0].mode == mode, "a press and then a hold is a hold");
+  press(10500); wait(500); CHECK(shim::resets == 1 && shim::shorts == was, "ten seconds is still a factory reset");
+  press(30); wait(500); CHECK(shim::shorts == was, "a bounce does nothing");
+  buttons[0].macroDoublePress = 7; press(100); wait(100); press(100); wait(500);
+  CHECK(shim::doubles == 1 && strip.segs[0].mode == mode, "a double press with its own preset is left to WLED"); buttons[0].macroDoublePress = 0;
+  buttons[0].type = BTN_TYPE_SWITCH; press(100); wait(500); CHECK(shim::shorts == was && strip.segs[0].mode == mode, "a switch isn't a push button"); buttons[0].type = BTN_TYPE_PUSH;
+  strcpy(wantDelete, "candle.btlp"); tick(20); CHECK(shown() == 3, "one removed");
+  for (const char* n : {"aurora.btlp", "fireflies.btlp", "ocean-waves.btlp"}) { strcpy(wantDelete, n); tick(20); }
+  CHECK(shown() == 0, "all removed");
+  press(100); CHECK(shim::shorts == was + 1, "with no patterns a press acts at once, as in plain WLED");
+  printf(fails ? "%d checks failed\n" : "all good\n", fails);
+  return fails ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
   if (argc < 3) { printf("test <storage folder> <folder with .btlp files>\n"); return 2; }
   shim::fsRoot = argv[1]; std::string src = argv[2];
+  if (src == "new") return newLight();
+  if (src == "again") { theUsermod->setup(); CHECK(shown() == 0, "removed starter patterns stay removed"); printf(fails ? "failed\n" : "all good\n"); return fails ? 1 : 0; }
+  { FILE* f = fopen((shim::fsRoot + "/cfg.json").c_str(), "wb"); fwrite("{}", 1, 2, f); fclose(f); }      // a light already in use, new to the add-on: no starters
   theUsermod->setup();
   CHECK((int)strip.modes.size() == BTL_SLOTS, "the slots are added once, at the start");
   CHECK(shown() == 0, "with no files, every slot is hidden");

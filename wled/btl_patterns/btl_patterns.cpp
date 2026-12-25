@@ -7,18 +7,22 @@
 //   Speed          the pattern's clock (middle = its own speed, 0 = hold still, full = double)
 //   other sliders  the pattern's own settings, in its order: up to four sliders or choices, three switches
 //
+// A brand new light starts with a few patterns (starters.h). The board's button (BOOT): press = on/off as in
+// WLED, double press = the next BTL pattern.
+//
 // One BTL pattern runs at a time; a second segment asking for one stays dark. If a pattern can't run, the
 // first LED glows dim red and the reason is on WLED's Info page.
 //
 // Licence: EUPL 1.2, like WLED. btlvm.h is the player, shared with the BTL Macropad.
 #include "wled.h"
 #include "btlvm.h"
+#include "starters.h"
 #include <new>
 #ifndef BTL_HOST_TEST
 #include "btl_page.h"
 #endif
 
-#define BTL_ADDON_VERSION "0.3.9"   // keep in step with wled/VERSION
+#define BTL_ADDON_VERSION "0.4.0"   // keep in step with wled/VERSION
 #define BTL_SLOTS      8            // effects kept in WLED's list (more files than this are not listed)
 #define BTL_MAX_FILE   24576        // biggest .btlp read
 #define BTL_MAX_META   4000         // biggest header (name and settings) in a .btlp
@@ -297,6 +301,47 @@ void scan(bool force) {
   makeList();
 }
 
+// A brand new light (or one put back to factory settings) gets a few patterns, so it can play something with no
+// internet. Only then: WLED hasn't written its settings yet, and the add-on has never kept a list here. An update
+// never adds them to a light in use, and one that is removed stays removed (the list file stays).
+void addStarters() {
+  if (WLED_FS.exists("/cfg.json") || WLED_FS.exists(BTL_MAP_FILE)) return;
+  for (int i = 0; i < starters::COUNT && i < BTL_SLOTS; i++) {
+    char path[40]; snprintf(path, sizeof(path), "/%s.btlp", starters::ALL[i].id);
+    File f = WLED_FS.open(path, "w");
+    bool ok = f && f.write(starters::ALL[i].data, starters::ALL[i].len) == starters::ALL[i].len;
+    if (f) f.close();
+    if (!ok) WLED_FS.remove(path);
+  }
+}
+
+// ---------------------------------------------------------------- the button
+#define BTL_BTN_MIN_MS     50       // the same times as WLED's own button code
+#define BTL_BTN_DOUBLE_MS 350
+uint32_t pressWait = 0;             // a short press was let go then: is a second one coming? (0 = none)
+
+bool havePatterns() {
+  for (int i = 0; i < BTL_SLOTS; i++) if (slots[i].used && slots[i].fx != 255) return true;
+  return false;
+}
+// The next pattern in the list after the one the light shows (the first one if it shows something else).
+void playNext() {
+  Segment& s = strip.getMainSegment();
+  int cur = -1;
+  for (int i = 0; i < BTL_SLOTS; i++) if (slots[i].used && slots[i].fx == s.mode) cur = i;
+  for (int k = 1; k <= BTL_SLOTS; k++) {
+    int i = (cur + k + BTL_SLOTS) % BTL_SLOTS;
+    if (!slots[i].used || slots[i].fx == 255) continue;
+    unloadPlaylist();                                        // or a playlist would change it again
+    s.setMode(slots[i].fx, true);                            // with the pattern's own settings
+    s.setOption(SEG_OPTION_ON, true);
+    if (bri == 0) toggleOnOff();
+    stateChanged = true;
+    stateUpdated(CALL_MODE_BUTTON);
+    return;
+  }
+}
+
 // ---------------------------------------------------------------- playing
 bool loadSlot(int slot, int seg, int len, bool is2D, int w, int h) {
   freePlayer();
@@ -462,6 +507,7 @@ class BtlPatternsUsermod : public Usermod {
   void setup() override {
     // The slots are added to WLED's effect list once, empty (WLED hides effects called RSVD); files fill them.
     for (int i = 0; i < BTL_SLOTS; i++) { emptySlot(slots[i]); slots[i].fx = strip.addEffect(255, BTL_FNS[i], slots[i].label); }
+    addStarters();
     scan(true);
 #ifndef BTL_HOST_TEST
     // The light's own page for its patterns. Web requests only leave notes; loop() does the work.
@@ -482,6 +528,28 @@ class BtlPatternsUsermod : public Usermod {
     });
     server.addHandler(new PadSpotter());   // added before WLED's own pages, so it sees every request first
 #endif
+  }
+  // WLED asks this before it handles a button itself. Only a short press of the first button is taken over, to see
+  // whether a second one follows; holding it (random colour, 5 s = the light's own Wi-Fi, 10 s = factory reset)
+  // stays WLED's. A double press the owner gave a preset stays WLED's too, and so does everything while there
+  // are no patterns.
+  bool handleButton(uint8_t b) override {
+    if (b != 0) return false;
+    Button& k = buttons[0];
+    bool push = k.type == BTN_TYPE_PUSH || k.type == BTN_TYPE_PUSH_ACT_HIGH || k.type == BTN_TYPE_TOUCH;
+    if (!push || k.macroDoublePress || (!pressWait && !havePatterns())) { pressWait = 0; return false; }
+    uint32_t now = millis();
+    if (isButtonPressed(0)) { if (k.longPressed) pressWait = 0; return false; }     // held down: WLED times it
+    if (k.pressedBefore) {                                                          // just let go
+      if (k.longPressed) { pressWait = 0; return false; }
+      if (now - k.pressedTime < BTL_BTN_MIN_MS) return false;                       // a bounce: WLED drops it
+      k.pressedBefore = false;
+      if (pressWait) { pressWait = 0; playNext(); }
+      else pressWait = now ? now : 1;
+      return true;
+    }
+    if (pressWait && now - pressWait > BTL_BTN_DOUBLE_MS) { pressWait = 0; shortPressAction(0); }   // it was a single one
+    return false;
   }
   void loop() override {
     uint32_t ms = millis();
