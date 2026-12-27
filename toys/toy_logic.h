@@ -186,7 +186,12 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   uint8_t pongScore[2] = {0, 0};             // near end, far end
   int pongWho = 0;                           // who scored last
   float pongPause = 0, pongWin = 0, pongClock = 0;   // seconds left: between points / winner's celebration
-  uint8_t pongAi = 0; float pongAiAt = 0;    // the computer plays the far end until someone turns the second dial: 0 undecided, 1 will hit (at pongAiAt), 2 will miss
+  uint8_t pongAi[2] = {0, 0}; float pongAiAt[2] = {0, 0};   // the computer's plan at each end: 0 undecided, 1 will hit (this far from the end), 2 will miss
+  // Self-play (see canSelfPlay): the game plays itself, and each dial takes its part over the moment it's turned
+  static constexpr float HANDS_SEC = 15.0f;  // a dial left alone this long goes back to the computer
+  bool selfPlay = false;
+  float hands[2] = {99, 99};                 // seconds since each dial was last turned by a person
+  float botT[2] = {0, 0}, botGoal[2] = {0, 0}; uint8_t botPlan[2] = {0, 0};
   // Ice: turn your dial back into your own wall twice (two pushes within 1.5 s) and your paddle fires an ice shard.
   // If it meets the ball, the ball slows right down and stays chilled (capped speed, pale blue) for a few seconds.
   float iceX[2] = {0, 0}, iceV[2] = {0, 0}; bool iceOn[2] = {false, false};   // each player's shard in flight
@@ -306,10 +311,12 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     len = n < 1 ? 1 : n;
     pos = target = prevPos = (len - 1) * 0.5f;
     vel = 0;
+    hands[0] = hands[1] = 99;
   }
   void place(float p) { pos = target = prevPos = p; vel = 0; }   // jump without a streak
   void setMode(Mode m) {
     mode = m; target = prevPos = pos; vel = 0;
+    hands[0] = hands[1] = 99; botT[0] = botT[1] = 0; botPlan[0] = botPlan[1] = 0;
     memset(rockets, 0, sizeof(rockets)); memset(sparks, 0, sizeof(sparks));
     memset(parts, 0, sizeof(parts)); memset(heat, 0, sizeof(heat));
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
@@ -326,7 +333,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (m == Mode::Fusion) { int n0 = len < 40 ? 3 : 4; for (int i = 0; i < n0; i++) fusionAdd((i + 0.5f) * len / n0, (rand01() < 0.5f ? -1 : 1) * len * (0.12f + rand01() * 0.2f), i * 256.0f / n0 + rand01() * 20, 1); }
     if (m == Mode::MusicBars) { musVol = 0; musAge = 99; musPunch = 1; musClock = 0; musBars = 6; for (int i = 0; i < 8; i++) musBar[i] = musPeak[i] = musHold[i] = 0; for (float& v : musBandIn) v = 0; }
     if (m == Mode::Music) { musVol = musBass = musSwell = 0; musHue = musHueTo = 0; musWipe = 1; musAge = 99; musPunch = musGlow = 1; musClock = 0; musBeatOn = false; musBeatSec = 0.5f; musSinceBeat = 9; for (float& v : musSince) v = 9; }
-    if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi = 0; pongX = center(); pongV = 0;
+    if (m == Mode::Pong) { pos = target = prevPos = 0; pos2 = target2 = prevPos2 = hiEnd(); pongScore[0] = pongScore[1] = 0; pongSwing[0] = pongSwing[1] = 0; pongWin = pongClock = 0; pongWho = 1; pongPause = 0.8f; pongAi[0] = pongAi[1] = 0; pongX = center(); pongV = 0;
       for (int s = 0; s < 2; s++) { iceOn[s] = false; iceReady[s] = 0; wallFirst[s] = wallLast[s] = -9; wallPushes[s] = 0; } pongChill = 0; }
     if (m == Mode::Stacker) stackerNew();
     if (m == Mode::Simon) simonNew();
@@ -365,8 +372,69 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     if (mode == Mode::Lander) landerThrust();
   }
 
+  // ---------- Self-play ----------
+  // With selfPlay on, these games play themselves (missing now and then, like a person would). Turning a dial takes
+  // over at once; left alone for HANDS_SEC, the computer picks it up again. In Pong and Pinball each dial has its
+  // own paddle, so one person can play against the computer. In the other two either dial is the player.
+  bool canSelfPlay() const { return mode == Mode::Pong || (mode == Mode::Pinball && len >= 60) || mode == Mode::Breakout || mode == Mode::Egg; }   // (Pinball crammed into fewer LEDs flickers)
+  bool bot(int s) const { return selfPlay && hands[s] >= HANDS_SEC && canSelfPlay(); }
+  void botPin(int s, float dt) {                // Pinball: one paddle (s = 1: the far one)
+    if (!bot(s) || pinLock > 0 || pinGrow > 0 || pinLaunch[s] > 0) { botPlan[s] = 0; return; }
+    float hi = hiEnd(), gap = hi;
+    int n = 0;
+    for (auto& q : parts) if (q.live) { n++; float d = s ? hi - q.pos : q.pos; if (d < gap) gap = d; }   // the nearest ball
+    auto aim = [&](float d) {                    // d: how far out from its own end
+      if (s) { target2 = hi - d; if (target2 < target + 2) target2 = target + 2; }
+      else   { target = d; if (target > target2 - 2) target = target2 - 2; }
+    };
+    if (!n) { aim(0); botPlan[s] = 0; botT[s] = 0.5f; return; }
+    if (n >= PIN_MAX_BALLS && bot(1 - s)) {      // the strip is full: both paddles close in and squeeze until it blows
+      botPlan[s] = 0; aim((s ? hi - target2 : target) + len * 0.12f * dt); return;
+    }
+    botT[s] -= dt;
+    if (botPlan[s] == 2) {                       // winding up the plunger
+      pinPlunge[s] += pinPlungeMax() * dt;
+      if (pinPlunge[s] >= botGoal[s]) { pinFire(s); botPlan[s] = 0; botT[s] = 1.0f + rand01() * 2; }
+    } else if (botT[s] <= 0) {
+      if (botPlan[s] == 1) { aim(0); botPlan[s] = 0; botT[s] = 0.5f + rand01() * 1.5f; }       // back home
+      else if ((s ? hi - pos2 : pos) < 2 && gap < pinReachMax() && rand01() < 0.5f) { botPlan[s] = 2; botGoal[s] = pinPlungeMax() * (0.4f + 0.6f * rand01()); aim(0); }
+      else {                                     // a shove at the nearest ball
+        pinPlunge[s] = 0;                        // (a wind-up somebody left behind)
+        float d = gap + len * (0.02f + 0.06f * rand01());
+        aim(d > hi * 0.42f ? hi * 0.42f : d); botPlan[s] = 1; botT[s] = 0.35f;
+      }
+    }
+  }
+  void stepBot(float dt) {
+    if (mode == Mode::Pong) { if (bot(1)) two = false; return; }     // (the near paddle is played in stepPong)
+    if (mode == Mode::Pinball) { botPin(0, dt); botPin(1, dt); return; }
+    if (!bot(0) || !bot(1)) { botPlan[0] = 0; botT[0] = 0; return; }
+    if (mode == Mode::Egg) {                     // wait at the top, drop with the egg, carry it home
+      float v = len * 0.7f;
+      if (egLive && egRide) v = -len * 0.35f;
+      else if (egLive) {
+        if (!botPlan[0]) botPlan[0] = rand01() < 0.1f ? 2 : 1;          // 2: too slow, this one smashes
+        v = botPlan[0] == 1 && egY - pos < -egV * 0.4f ? egV * 0.6f : 0;
+      } else botPlan[0] = 0;
+      eggMove(v * dt);
+      return;
+    }
+    // Breakout: wind down while the ball is up there, swing up into it as it comes back
+    if (brkEnd > 0 || brkClear > 0) { botT[0] = 0; return; }
+    if (brkServe) { if ((botT[0] += dt) > 0.9f) breakoutTurn(3); return; }
+    botT[0] = 0;
+    if (brkV > 0) { if (botPlan[0]) { botPlan[0] = 0; botGoal[0] = brkZone() * 0.4f * rand01(); } }
+    else if (!botPlan[0]) botPlan[0] = rand01() < 0.04f + 0.02f * brkWall ? 9 : (uint8_t)(1 + rand01() * 6);   // 9: a miss; else how hard to swing
+    if (brkSinceUp > 0.35f && target > botGoal[0]) { target -= brkZone() * 1.5f * dt; if (target < botGoal[0]) target = botGoal[0]; }
+    if (brkV < 0 && botPlan[0] > 0 && botPlan[0] < 8 && !brkThrough) {
+      float up = brkZone() - target, reach = botPlan[0] * stride();
+      if (brkX - pos - brkPad() <= (up < reach ? up : reach) - brkV * 0.05f) { breakoutTurn(botPlan[0]); botPlan[0] = 8; }
+    }
+  }
+
   // clicks: already sign-corrected and accelerated by the caller
   void input(int clicks) {
+    hands[0] = 0;
     if (mode == Mode::Stacker) { stackerDial(); return; }
     sinceInput = 0;
     if (mode == Mode::Rhythm) return;           // played on the keys only
@@ -504,6 +572,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     } else if (mode == Mode::Finder && clicks) alt2 = clicks > 0;
   }
   void input2(int clicks) {
+    hands[1] = 0;
     if (mode == Mode::Stacker) { stackerDial(); return; }
     sinceInput = 0;
     if (mode == Mode::Rhythm) return;
@@ -1086,7 +1155,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   }
   float pongSlow() const { float v = len * 0.14f; return v < 3 ? 3 : v; }        // the ball never rolls slower than this
   void pongServe() {                              // from the middle, gently, toward whoever lost the point
-    pongX = center(); pongV = (pongWho == 0 ? 1.0f : -1.0f) * len * 0.30f; pongAi = 0;
+    pongX = center(); pongV = (pongWho == 0 ? 1.0f : -1.0f) * len * 0.30f; pongAi[0] = pongAi[1] = 0;
   }
   // A turn back into your own wall while your paddle rests there. Two separate pushes (a short pause between)
   // within 1.5 s fire an ice shard, if that player's last one has had time to recharge.
@@ -1127,16 +1196,22 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       return;
     }
     float top = len * 1.8f, slow = pongSlow();
-    // the computer on the far end, until a second player turns up
-    if (!two) {
-      if (pongV > 0 && pongX > hi - zone) {
-        if (pongAi == 0) {                        // decide once per approach; fast balls are harder to get
-          float miss = 0.10f + 0.30f * (pongV / top);
-          pongAi = rand01() < miss ? 2 : 1;
-          pongAiAt = hi - zone * (0.15f + rand01() * 0.6f);
+    // the computer: on the far end until a second player turns up, and with self-play on the near end too
+    for (int s = 0; s < 2; s++) {
+      if (s ? two : !bot(0)) { pongAi[s] = 0; continue; }
+      float v = s ? pongV : -pongV, d = s ? hi - pongX : pongX;   // coming this way how fast, and how far off
+      if (v > 0 && d < zone) {
+        if (pongAi[s] == 0) {                     // decide once per approach; fast balls are harder to get
+          float miss = 0.10f + 0.30f * (v / top);
+          if (!two && bot(0)) miss *= 0.5f;       // both ends are the computer: longer rallies to watch
+          pongAi[s] = rand01() < miss ? 2 : 1;
+          pongAiAt[s] = zone * (0.15f + rand01() * 0.6f);
         }
-        if (pongAi == 1 && pongX >= pongAiAt) { target2 = pos2 = pongX + 1; pongSwing[1] = len * (0.25f + rand01() * 0.7f); pongAi = 0; }
-      } else if (pongV < 0) pongAi = 0;
+        if (pongAi[s] == 1 && d <= pongAiAt[s]) {
+          if (s) target2 = pos2 = pongX + 1; else target = pos = pongX - 1;
+          pongSwing[s] = len * (0.25f + rand01() * 0.7f); pongAi[s] = 0;
+        }
+      } else if (v < 0) pongAi[s] = 0;
     }
     if (pongChill > 0) { pongChill -= dt; top = len * 0.5f; }   // a chilled ball can't be hit hard
     // the ball rolls, losing speed, but never quite stops
@@ -1166,7 +1241,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     int w = -1;
     if (pongX < 0) w = 1; else if (pongX > hi) w = 0;
     if (w >= 0) {
-      pongScore[w]++; pongWho = w; pongV = 0; pongX = center(); pongAi = 0;
+      pongScore[w]++; pongWho = w; pongV = 0; pongX = center(); pongAi[0] = pongAi[1] = 0;
       if (pongScore[w] >= PONG_WIN) pongWin = 3.5f; else pongPause = 1.6f;
     }
   }
@@ -1998,7 +2073,9 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       if (q.life > 0) { q.life -= dt; if (q.life <= 0) { q.life = 0; q.kind = 0; } }
       q.vel *= powf(0.80f, dt);                              // rolls to a stop if you leave it alone
       if (fabsf(q.vel) < 0.6f) q.vel = 0;
-      float top = len * (q.life > 0 ? 2.2f : 1.5f); if (q.vel > top) q.vel = top; if (q.vel < -top) q.vel = -top;
+      float top = len * (q.life > 0 ? 2.2f : 1.5f);
+      if (len < 100 && bot(0) && bot(1)) top = len * 0.45f;  // playing itself on a short strip: fast balls in so few LEDs would flicker
+      if (q.vel > top) q.vel = top; if (q.vel < -top) q.vel = -top;
       q.pos += q.vel * dt;
       // left touching a paddle (decay counts the seconds): after PIN_WALL_SEC a new ball buds off it
       if (q.pos <= left + 0.6f || q.pos >= right - 0.6f) {
@@ -2335,6 +2412,8 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
     hueDrift += dt * 12.0f;
     if (hueDrift >= 256) hueDrift -= 256;
     sinceInput += dt;
+    hands[0] += dt; hands[1] += dt;
+    if (selfPlay) stepBot(dt);
     switch (mode) {
       case Mode::Fireworks:  stepFireworks(dt); return;
       case Mode::Swing:      stepSwing(dt); return;
@@ -2406,6 +2485,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   bool anySpark() const { for (auto& s : sparks) if (s.live) return true; return false; }
   bool moving() const {
+    if (selfPlay && canSelfPlay()) return true;   // it plays on until you stop it
     switch (mode) {
       case Mode::Wander: case Mode::Rain: case Mode::Swarm: case Mode::RainVsFire: case Mode::Beams: case Mode::Fusion: case Mode::Music: case Mode::MusicBars: case Mode::Pacman: case Mode::Matrix: case Mode::Finder:
         return true;                            // ambient: keeps going until you stop it
@@ -2663,12 +2743,13 @@ inline void renderPinball(const Toy& t, uint8_t* px) {
   float r = t.pinR();
   float white = t.pinCharge > 1 ? 1 : t.pinCharge;   // squeezed solid: the block heats up to white just before it blows
   int shake = 0;                                      // locked in: everything rattles, harder toward the end
-  if (t.pinLock > 0) shake = (((int)(t.pinLock * 44)) % 2 ? 1 : -1) * (t.pinLock < 0.35f ? 2 : 1);
+  bool calm = t.bot(0) && t.bot(1);                   // playing itself, maybe with nobody watching over it: nothing may flicker (3 flashes a second is the limit)
+  if (t.pinLock > 0 && !calm) shake = (((int)(t.pinLock * 44)) % 2 ? 1 : -1) * (t.pinLock < 0.35f ? 2 : 1);
   for (auto& src : t.parts) {
     if (!src.live) continue;
     Toy::Part q = src; q.pos += shake;
     RGB col = hsv((uint8_t)q.phase, 255);
-    if (q.decay > 0) { float f = 0.55f + 0.45f * cosf(q.decay * q.decay * 7.0f); col = {(uint8_t)(col.r * f), (uint8_t)(col.g * f), (uint8_t)(col.b * f)}; }   // on a paddle, about to bud: it pulses faster and faster
+    if (q.decay > 0) { float f = 0.55f + 0.45f * cosf(calm ? q.decay * 4.2f : q.decay * q.decay * 7.0f); col = {(uint8_t)(col.r * f), (uint8_t)(col.g * f), (uint8_t)(col.b * f)}; }   // on a paddle, about to bud: it pulses faster and faster
     float hot = q.life > 0 ? 1.0f : 0.0f;
     float rr = r * (1.0f + 0.6f * hot);               // a hot ball is bigger, so the colour mixing shows as it passes through
     int a = (int)floorf(q.pos - rr), b = (int)ceilf(q.pos + rr);

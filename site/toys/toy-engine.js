@@ -62,6 +62,8 @@
     // The pad's keys (k = 0 is Key 1), for the games played on them; an older toys.wasm has no keys
     key(k) { if (this.T.key) this.T.key(k | 0); }
     wantsKeys() { return !!(this.T.wants_keys && this.T.wants_keys()); }
+    // Lets the games that can (Pong, Pinball, Breakout, Egg catch) play themselves until a dial is turned. True if this one can.
+    selfPlay(on) { return !!(this.T.self_play && this.T.self_play(on ? 1 : 0)); }
     hasAlt() { return !!this.T.has_alt(); }
     // One frame: returns a fresh copy of the RGB bytes (N * 3)
     step(dt) {

@@ -211,6 +211,33 @@ test("light toys: the browser build of the pad's toy code runs every toy in toys
     assert.ok(lit > 30, t.name + " lights up");
   }
 });
+test("light toys: the games marked \"self\" play themselves for minutes, and a turned dial takes over", async () => {
+  const m = await WebAssembly.compile(readFileSync(path.join(root, "site/toys/toys.wasm")));
+  const env = { sinf: Math.sin, cosf: Math.cos, expf: Math.exp, powf: Math.pow, exp2f: (x) => Math.pow(2, x), fminf: Math.min, fmaxf: Math.max };
+  const toys = JSON.parse(readFileSync(path.join(root, "site/toys/toys.json"), "utf8")).toys;
+  for (const t of toys) {
+    const T = (await WebAssembly.instantiate(m, { env })).exports;
+    T.init(t.mode, 120, 7);
+    assert.equal(T.self_play(1), t.self ? 1 : 0, t.name + (t.self ? " can play itself" : " isn't marked as playing itself"));
+    if (!t.self) continue;
+    const px = () => Buffer.from(new Uint8Array(T.memory.buffer, T.frame(), 360)).toString("latin1");
+    const looks = new Set();
+    for (let f = 0; f < 30 * 180; f++) { T.step(1 / 30); if (f % 30 === 0) looks.add(px()); }
+    assert.ok(looks.size > 60 && T.moving(), t.name + " keeps playing (" + looks.size + " different moments of 180)");
+    for (const N of [60, 150]) {               // nobody pressed Play for what it does next, so it must stay calm
+      const F = (await WebAssembly.instantiate(m, { env })).exports, meter = BT.Meter(N), leds = new Float32Array(N * 3);
+      F.init(t.mode, N, 3); F.self_play(1);
+      for (let f = 0; f < 40 * 300; f++) {
+        F.step(1 / 40);
+        const p = new Uint8Array(F.memory.buffer, F.frame(), N * 3);
+        for (let i = 0; i < N * 3; i++) leds[i] = p[i] / 255;
+        meter.feed(leds, 1 / 40);
+      }
+      const flash = meter.report().flashPerSec;
+      assert.ok(flash <= 3, t.name + " playing itself on " + N + " LEDs flashes " + flash + " times a second");
+    }
+  }
+});
 
 // ---- board code: the translator (board/btlc.mjs) and the player (board/btlvm.h)
 test("board: every library pattern translates", async () => {
