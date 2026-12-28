@@ -316,7 +316,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   void place(float p) { pos = target = prevPos = p; vel = 0; }   // jump without a streak
   void setMode(Mode m) {
     mode = m; target = prevPos = pos; vel = 0;
-    hands[0] = hands[1] = 99; botT[0] = botT[1] = 0; botPlan[0] = botPlan[1] = 0;
+    hands[0] = hands[1] = 99; botT[0] = botT[1] = botGoal[0] = botGoal[1] = 0; botPlan[0] = botPlan[1] = 0;
     memset(rockets, 0, sizeof(rockets)); memset(sparks, 0, sizeof(sparks));
     memset(parts, 0, sizeof(parts)); memset(heat, 0, sizeof(heat));
     fuel = wind = stretch = flashGlow = 0; spawnAcc[0] = spawnAcc[1] = 0;
@@ -362,7 +362,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
   bool wantsKeys() const { return mode == Mode::Stacker || mode == Mode::Simon || mode == Mode::Rhythm || mode == Mode::Invaders || mode == Mode::Missile || mode == Mode::Jump || mode == Mode::Lander; }
   void key(int k) {
     sinceInput = 0;
-    (void)k;
+    hands[mode == Mode::Missile && two && k > 0 ? k % 2 : 0] = 0;           // a press takes over from self-play, like a turn
     if (mode == Mode::Stacker) stackerStop();
     if (mode == Mode::Simon) simonKey(k < 0 ? 0 : k % 4);
     if (mode == Mode::Rhythm) rhythmKey(k < 0 ? 0 : k % 4);
@@ -374,9 +374,10 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
 
   // ---------- Self-play ----------
   // With selfPlay on, these games play themselves (missing now and then, like a person would). Turning a dial takes
-  // over at once; left alone for HANDS_SEC, the computer picks it up again. In Pong and Pinball each dial has its
-  // own paddle, so one person can play against the computer. In the other two either dial is the player.
-  bool canSelfPlay() const { return mode == Mode::Pong || (mode == Mode::Pinball && len >= 60) || mode == Mode::Breakout || mode == Mode::Egg; }   // (Pinball crammed into fewer LEDs flickers)
+  // over at once (so does a key, in the games played on them); left alone for HANDS_SEC, the computer picks it up
+  // again. In Pong, Pinball and Tug of war each dial has its own side, so one person can play against the computer.
+  // In the others either dial is the player.
+  bool canSelfPlay() const { return mode == Mode::Pong || (mode == Mode::Pinball && len >= 60) || (mode >= Mode::Drop && mode <= Mode::Egg); }   // (Pinball crammed into fewer LEDs flickers; Drop to Egg are all games)
   bool bot(int s) const { return selfPlay && hands[s] >= HANDS_SEC && canSelfPlay(); }
   void botPin(int s, float dt) {                // Pinball: one paddle (s = 1: the far one)
     if (!bot(s) || pinLock > 0 || pinGrow > 0 || pinLaunch[s] > 0) { botPlan[s] = 0; return; }
@@ -405,10 +406,125 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       }
     }
   }
+  uint8_t botRoll(float miss) { return rand01() < miss ? 2 : 1; }    // 1: get this one, 2: miss it
+  void botMissile(float dt) {                   // aim where the nearest missile will be when the shot gets there and has grown
+    if (mcEnd > 0) return;
+    float c = mcMid(), b = mcBase(), fly = len / 1.2f, r = mcR(), near = 1e9f, to = 0;
+    for (auto& m : mcM) {
+      if (!m.live || (two && m.x > c)) continue;               // (the other side is a second player's)
+      float side = m.x < c ? -1.0f : 1.0f, d = fabsf(m.x - c), v = fabsf(m.v);
+      float x = (d - v * 0.35f + v * b / fly) / (1 + v / fly);
+      if (x < b + 1) x = b + 1;
+      bool covered = false;                                    // a shot is on its way to it already
+      for (auto& q : mcS) covered = covered || (q.st && fabsf(q.to - c - side * x) < r * 2);
+      if (!covered && d < near) { near = d; to = c + side * x; }
+    }
+    if (near > len) return;
+    to += botGoal[0] * r;
+    if (to < 0) to = 0;
+    if (to > hiEnd()) to = hiEnd();
+    float go = len * 0.9f * dt, d = to - mcAimTo[0];
+    mcAimTo[0] += d > go ? go : (d < -go ? -go : d);
+    if (botT[0] <= 0 && mcCool[0] <= 0 && fabsf(to - mcAim[0]) < r * 0.4f) {
+      missileFire(0);
+      botT[0] = 0.4f + rand01() * 1.2f; botGoal[0] = rand01() < 0.3f ? 3.0f : rand01() - 0.5f;   // now and then the next one goes wide
+    }
+  }
+  void botGame(float dt) {                      // one player, either dial or the keys
+    switch (mode) {
+      case Mode::Stacker: {                     // let it slide a while, then stop it close to right over the bar below
+        if (stkEnd > 0 || stkWait > 0) { botPlan[0] = 0; return; }
+        float room = stkField() - stkLen;
+        if (!botPlan[0]) {
+          botPlan[0] = 1; botT[0] = 0.6f + rand01() * 1.5f;
+          float g = (stkLo + stkHi - stkLen) * 0.5f + (rand01() * 2 - 1) * stkSpeed() * (rand01() < 0.1f ? 0.2f : 0.035f);
+          botGoal[0] = g > room ? room : g; if (botGoal[0] < 0) botGoal[0] = 0;
+        }
+        float d = botGoal[0] - stkPos, go = stkV * dt;
+        if (botT[0] <= 0 && (room <= 0 || (d * go >= 0 && fabsf(d) <= fabsf(go)))) { if (room > 0) stkPos = botGoal[0]; stackerStop(); }
+        return;
+      }
+      case Mode::Simon:
+        if (simState == 1 && simClock > 0.6f) simonKey((simSeq[simAt] + (rand01() < 0.02f)) & 3);
+        return;
+      case Mode::Rhythm: {
+        Note* q = nullptr;
+        for (auto& k : rhyN) if (k.st == 1 && (!q || k.t < q->t)) q = &k;
+        if (!q) return;
+        if (botGoal[0] != q->t) { botGoal[0] = q->t; botPlan[0] = botRoll(0.06f); }
+        if (botPlan[0] == 1 && q->t - rhyClock <= dt * 0.5f) rhythmKey(q->col);
+        return;
+      }
+      case Mode::Drop: {                        // turn the falling bar to the colour on top of the stack, some of the time
+        if (!dropFalling || dropPop > 0 || dropOver > 0) { botPlan[0] = 0; return; }
+        if (!botPlan[0]) { botPlan[0] = dropN ? botRoll(dropTop() > len * 0.5f ? 0.2f : 0.45f) : 2; botT[0] = 0.4f + rand01() * 0.5f; }
+        if (botT[0] > 0 || botPlan[0] > 2) return;
+        int d = botPlan[0] == 1 && dropN ? (dropCol[dropN - 1] - dropFallCol) & 3 : 0;
+        if (d) { dropFallCol = (uint8_t)((dropFallCol + (d == 3 ? 3 : 1)) & 3); botT[0] = 0.4f; }
+        else { botPlan[0] = 3; if (rand01() < 0.5f) dropFast = 0.6f; }
+        return;
+      }
+      case Mode::Invaders: {                    // one shot for each hit still needed; now and then it dozes off
+        if (botT[0] > 0 || invCool > 0 || invEnd > 0) return;
+        int need = 0; float near = 1e9f;
+        for (auto& f : invF) if (f.live) { need += f.hp; if (f.x < near) near = f.x; }
+        for (bool on : invShotOn) need -= on;
+        if (need <= 0 || near > invTop() * (1 - botGoal[0])) return;
+        invadersFire();
+        botGoal[0] = rand01() * 0.7f; botT[0] = rand01() < 0.025f ? 4.0f + rand01() * 3 : 0.35f + rand01() * 0.5f;
+        return;
+      }
+      case Mode::Jump: {
+        float at = jmpAt(), gap = 1e9f, v = 1, w = 0; int i = 0;
+        for (int k = 0; k < JMP_BARRELS; k++) {                 // the next barrel
+          Barrel& b = jmpB[k];
+          if (b.live && !b.cleared && b.x + b.w > at && b.x - at - 1 < gap) { gap = b.x - at - 1; v = b.v; w = b.w; i = k + 1; }
+        }
+        if (botGoal[0] != i) { botGoal[0] = (float)i; botPlan[0] = botRoll(0.06f); }
+        if (i && botPlan[0] == 1 && !jmpAir() && gap <= (JMP_AIR * v - w - 1) * 0.5f) jumpUp();   // highest as the middle of it goes by
+        return;
+      }
+      case Mode::Lander: {                      // hop on the spot just under the middle of the gap
+        if (lanEnd > 0) return;
+        if (lanWait) { if (botPlan[0] != 9) { botPlan[0] = 9; botT[0] = 1; } else if (botT[0] <= 0) { landerThrust(); botGoal[0] = 0; } return; }
+        if (lanGate > botGoal[0]) botPlan[0] = botRoll(0.06f);  // a new gate
+        botGoal[0] = lanGate;
+        float y = lanGc - len * 0.04f, least = len * 0.03f;
+        if (botPlan[0] == 2) y += len * (lanGc > center() ? -0.2f : 0.2f);
+        if (least < 1) least = 1;
+        if (y < least) y = least;
+        if (lanY < y && botT[0] <= 0) { landerThrust(); botT[0] = 0.2f; }
+        return;
+      }
+      case Mode::Kaboom: {                      // get under the thing that lands next
+        Drop* q = nullptr;
+        for (auto& d : kbD) if (d.live && (!q || d.fall - d.age < q->fall - q->age)) q = &d;
+        if (!q) return;
+        if (botGoal[0] != q->x) { botGoal[0] = q->x; botPlan[0] = botRoll(0.05f); botT[0] = 0.1f + rand01() * 0.2f; }
+        if (botT[0] > 0) return;
+        float d = q->x - target, go = len * 0.7f * dt;
+        if (botPlan[0] == 2) d += (q->x > center() ? -1.3f : 1.3f) * kbW();
+        kaboomMove(d > go ? go : (d < -go ? -go : d));
+        return;
+      }
+      default: return;
+    }
+  }
   void stepBot(float dt) {
     if (mode == Mode::Pong) { if (bot(1)) two = false; return; }     // (the near paddle is played in stepPong)
     if (mode == Mode::Pinball) { botPin(0, dt); botPin(1, dt); return; }
+    if (mode == Mode::Tug || mode == Mode::Missile) {                // each dial has its own side, once a second player turns up
+      if (bot(1)) two = false;
+      if (!bot(0)) { botT[0] = 0; return; }
+      botT[0] -= dt;
+      if (mode == Mode::Missile) { botMissile(dt); return; }
+      if (botT[0] <= 0) { botT[0] = 1 + rand01() * 1.5f; botGoal[0] = (rand01() * 2 - 1) * 35; }   // it digs in and tires by turns
+      float r = (two ? 26 + 8 * tugScore[1] : tugCpu() * 0.85f) + botGoal[0];
+      if (r > 0 && tugReady <= 0 && tugRoundEnd <= 0 && tugEnd <= 0) tugPull[0] += r * dt;
+      return;
+    }
     if (!bot(0) || !bot(1)) { botPlan[0] = 0; botT[0] = 0; return; }
+    if (mode != Mode::Egg && mode != Mode::Breakout) { botT[0] -= dt; botGame(dt); return; }
     if (mode == Mode::Egg) {                     // wait at the top, drop with the egg, carry it home
       float v = len * 0.7f;
       if (egLive && egRide) v = -len * 0.35f;

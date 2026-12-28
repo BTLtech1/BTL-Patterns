@@ -22,7 +22,7 @@ EXPORT(init) void init(int mode, int leds, unsigned seed) {
 EXPORT(turn) void turn(int clicks) { game.input(clicks); }
 EXPORT(turn2) void turn2(int clicks) { game.input2(clicks); }
 EXPORT(click2) int click2() { if (!game.hasAlt()) return 0; game.alt2 = !game.alt2; return game.alt2 ? 2 : 1; }
-// Self-play: Pong, Pinball, Breakout and Egg catch play themselves until a dial is turned. 1 if this toy can.
+// Self-play: the games play themselves until a dial is turned or a key pressed. 1 if this toy can.
 EXPORT(self_play) int self_play(int on) { game.selfPlay = on != 0; return game.selfPlay && game.canSelfPlay() ? 1 : 0; }
 EXPORT(step) void step(float dt) { game.step(dt); toy::render(game, px, dt); }
 EXPORT(frame) uint8_t* frame() { return px; }

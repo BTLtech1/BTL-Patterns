@@ -184,6 +184,7 @@
       "id": "colour-drop",
       "name": "Colour drop",
       "kind": "play",
+      "self": true,
       "how": "Bars of random lengths fall onto a stack. Turn to change the falling bar's colour: land it on the same colour and both pop. The second dial drops it faster",
       "looks": "Coloured bars fall one at a time onto a stack; a bar that lands on the same colour makes both vanish."
     },
@@ -192,6 +193,7 @@
       "id": "stacker",
       "name": "Stacker",
       "kind": "play",
+      "self": true,
       "keys": 1,
       "how": "A bar slides back and forth over the bar below. Press a key (or flick a dial) to stop it: only the part over the bar below stays. Each level is shorter and faster. Ten levels wins",
       "looks": "A coloured bar slides back and forth over a still bar; when it stops, the part hanging over fades away and a shorter bar starts sliding. Marks at the far end light up as you climb."
@@ -201,6 +203,7 @@
       "id": "simon",
       "name": "Simon",
       "kind": "play",
+      "self": true,
       "keys": 4,
       "how": "The strip glows a sequence of colours, one section at a time. Repeat it on Keys 1 to 4. Each round adds one more. Get twenty in a row to win",
       "looks": "The strip is split into four coloured sections, green, red, yellow and blue; one at a time they glow brighter in a growing sequence."
@@ -210,6 +213,7 @@
       "id": "rhythm",
       "name": "Rhythm",
       "kind": "play",
+      "self": true,
       "keys": 4,
       "how": "Coloured notes slide down to the glowing zone at the start of the strip. Press the key of each note's colour as it lands: Key 1 green, Key 2 red, Key 3 yellow, Key 4 blue. Five misses ends it; catch all 64 to win. On the pad, with the BTL Music app playing, the notes land on the beat",
       "looks": "Short bars of green, red, yellow and blue slide down the strip one after another into a faint white zone at the start, which glows in each bar's colour as it is caught. Five white dots at the far end are the lives."
@@ -227,6 +231,7 @@
       "id": "invaders",
       "name": "Invaders",
       "kind": "play",
+      "self": true,
       "keys": 1,
       "how": "Enemies creep down the strip toward your cannon at the start. Press a key (or flick a dial) to fire up the strip. Red ones take one hit, orange ones are fast, pink ones take two. Beat five waves to win; three that reach you ends it",
       "looks": "Red, orange and pink dots creep down the strip toward a pale blue block at the start; pale yellow shots fly up to meet them and each hit fades away as a small orange puff."
@@ -236,6 +241,7 @@
       "id": "missile-command",
       "name": "Missile command",
       "kind": "play",
+      "self": true,
       "keys": 2,
       "how": "Your base is in the middle and missiles fly in from both ends. The toy dial aims the left side and the second dial the right. Stop turning and a shot flies out and bursts where you aimed, taking out any missile inside it (Keys 1 and 2 fire too). Survive five waves; three hits ends it",
       "looks": "A teal block sits in the middle of the strip while red dots with fading tails creep in from both ends; pale shots fly out from the block and open into soft warm-white bursts that wipe out the red dots."
@@ -245,6 +251,7 @@
       "id": "jump",
       "name": "Jump",
       "kind": "play",
+      "self": true,
       "keys": 1,
       "how": "Barrels roll down the strip at you. Press a key (or flick a dial) to jump over each one: you glow brighter while you're up. They get faster as you go. Clear 40 to win; three bumps ends it",
       "looks": "Orange barrels roll down the strip toward a warm white dot near the start, which swells and glows brighter as it jumps and the barrels pass under it; a faint green line grows behind it."
@@ -254,6 +261,7 @@
       "id": "tug-of-war",
       "name": "Tug of war",
       "kind": "play",
+      "self": true,
       "how": "Blue pushes from the start, red from the far end. Spin your dial as fast as you can, either way, to push the white knot to the other end. The toy dial is blue; red is the computer until someone spins the second dial. First to win 3 rounds",
       "looks": "The strip is blue from the start and red from the far end, meeting at a white knot that slides back and forth; each colour glows brighter near the knot and while its side pushes hard."
     },
@@ -262,6 +270,7 @@
       "id": "lander",
       "name": "Lander",
       "kind": "play",
+      "self": true,
       "keys": 1,
       "how": "Best on a strip hung straight up: the start is the ground. You fall; press a key (or flick a dial) to thrust up. Gates come one after another: the strip glows red except for a gap, brighter as the gate gets close. Be in the gap when it passes. Pass 30 gates to win; three crashes ends it",
       "looks": "A yellow dot bobs up and down the strip, a little orange flame under it each time it thrusts; every couple of seconds the strip glows red except for a dark gap, brightening until the dot passes through."
@@ -271,6 +280,7 @@
       "id": "kaboom",
       "name": "Kaboom",
       "kind": "play",
+      "self": true,
       "how": "A bomber runs along the strip dropping things from the sky. Each one shows where it will land, glowing brighter and sharper as it falls. Turn the dial to slide your bucket under it before it lands (the second dial moves it one LED at a time). Catch 50 to win; three that hit the ground ends it",
       "looks": "A pale blue bar slides along the strip under coloured spots that start as faint smudges and shrink into bright dots; the bar glows softly in the colour of each one it catches, and a faint white dot wanders back and forth."
     },

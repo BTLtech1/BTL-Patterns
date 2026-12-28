@@ -222,8 +222,16 @@ test("light toys: the games marked \"self\" play themselves for minutes, and a t
     if (!t.self) continue;
     const px = () => Buffer.from(new Uint8Array(T.memory.buffer, T.frame(), 360)).toString("latin1");
     const looks = new Set();
-    for (let f = 0; f < 30 * 180; f++) { T.step(1 / 30); if (f % 30 === 0) looks.add(px()); }
-    assert.ok(looks.size > 60 && T.moving(), t.name + " keeps playing (" + looks.size + " different moments of 180)");
+    let still = 0, stillest = 0, last = "";
+    for (let f = 0; f < 30 * 180; f++) {
+      T.step(1 / 30);
+      const now = px();
+      still = now === last ? still + 1 / 30 : 0; last = now;
+      if (still > stillest) stillest = still;
+      if (f % 30 === 0) looks.add(now);
+    }
+    // (Simon only has four sections to light, so it has fewer different looks than the others)
+    assert.ok(looks.size > (t.id === "simon" ? 20 : 60) && stillest < 4 && T.moving(), t.name + " keeps playing (" + looks.size + " different moments of 180, still for " + stillest.toFixed(1) + " s at most)");
     for (const N of [60, 150]) {               // nobody pressed Play for what it does next, so it must stay calm
       const F = (await WebAssembly.instantiate(m, { env })).exports, meter = BT.Meter(N), leds = new Float32Array(N * 3);
       F.init(t.mode, N, 3); F.self_play(1);

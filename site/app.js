@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.25.0";
+  const APP_VERSION = "0.26.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -1281,7 +1281,7 @@
           h("h1", { style: "font-size:clamp(26px,3vw,34px)" }, t.name),
           h("div", { class: "muted", style: "font-size:14px" }, toyKind(t)),
           h("p", {}, t.how),
-          t.self ? h("p", {}, "It plays itself until you join in: turn a dial and you're playing. Leave the dial alone for 15 seconds and it carries on by itself. On your pad, it's a setting: \"Games play themselves until you join in\".") : null,
+          t.self ? h("p", {}, "It plays itself until you join in: turn a dial (or press a key, in the games played on keys) and you're playing. Leave it alone for 15 seconds and it carries on by itself. On your pad, it's a setting: \"Games play themselves until you join in\".") : null,
           t.extra ? h("p", { class: "muted" }, (t.why ? t.why + ", so it" : "It") + " is left off the pad's dial. Start it with Play on my lights, or put it on a key.") : null,
           t.kind === "music" ? h("p", { class: "muted" }, "Here it dances to a made-up beat, or to real sound: pick Microphone", PC_AUDIO ? " or Computer audio" : "", " under Sound. On your lights it follows what your computer plays, through the ", musicApp(), ".") : null,
           h("div", { class: "actions" }, lightsBtn),
