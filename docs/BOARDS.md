@@ -79,7 +79,8 @@ avoids something that behaves differently on a board.
 - On the website, **Save to my pad** on a pattern's page sends it to the BTL Macropad (through the pad's
   own page), and **Board file (.btlp)** downloads it for loading on the pad's page without internet. The
   pad keeps up to 12, plays them by itself, and steps through them with the key action "Next stored
-  pattern". `/api/vmbench` on the pad times the stored ones on that chip.
+  pattern". **One file for my pad** (under Favourites, or any other list) puts up to 12 board files in one
+  file, a "set" (`packSet` in `btlc.mjs`): the pad's page saves them all in one go. `/api/vmbench` on the pad times the stored ones on that chip.
 
 ## First results (December 2026)
 

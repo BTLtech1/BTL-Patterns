@@ -557,6 +557,28 @@ export function unpackBoard(bytes) {
 }
 // Everything a board needs for one pattern, from its text: { ok, errors, file (Uint8Array), meta, codeBytes }.
 // numericDefaults: the pattern's settings as numbers (BTLFX.defaultParams(meta)).
+// Several board files in one (a "set"), so a whole list of patterns loads in one go:
+//   "BTLS", 1, how many, then for each: its length (two bytes, low first) and the board file itself.
+export const SET_MAX = 12;   // a pad holds 12 patterns
+export function packSet(files) {
+  if (!files.length || files.length > SET_MAX) throw new Error("A set holds 1 to " + SET_MAX + " patterns");
+  const out = new Uint8Array(files.reduce((n, f) => n + 2 + f.length, 6));
+  out.set([0x42, 0x54, 0x4c, 0x53, 1, files.length]);
+  let at = 6;
+  for (const f of files) { out[at] = f.length & 255; out[at + 1] = f.length >> 8; out.set(f, at + 2); at += 2 + f.length; }
+  return out;
+}
+export function unpackSet(b) {
+  if (b.length < 7 || b[0] !== 0x42 || b[1] !== 0x54 || b[2] !== 0x4c || b[3] !== 0x53 || b[4] !== 1) throw new Error("not a set of board files");
+  const out = []; let at = 6;
+  for (let i = 0; i < b[5]; i++) {
+    const n = b[at] | (b[at + 1] << 8);
+    if (at + 2 > b.length || at + 2 + n > b.length) throw new Error("the set is cut short");
+    out.push(b.subarray(at + 2, at + 2 + n)); at += 2 + n;
+  }
+  return out;
+}
+
 export function boardFile(body, headerLines, meta, numericDefaults, flashing) {
   const c = compileBoard(body, { lineOffset: headerLines || 0 });
   if (!c.ok) return { ok: false, errors: c.errors };

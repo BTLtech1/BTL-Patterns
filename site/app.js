@@ -7,7 +7,7 @@
  * Everything a pattern file says is treated as text: it's never put into the page as HTML. */
 (function () {
   "use strict";
-  const APP_VERSION = "0.27.0";
+  const APP_VERSION = "0.28.0";
   const BT = window.BTLFX, Host = window.BTLHost, log = (l, m, d) => window.BTLLog.add(l, m, d);
   const app = document.getElementById("app");
   log("info", "BTL Patterns " + APP_VERSION + ", engine " + BT.VERSION + ", format " + BT.FORMAT);
@@ -486,6 +486,27 @@
     document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     log("info", "Downloaded " + name, { patterns: items.length });
   }
+  /* One file for the pad: up to 12 patterns as board files in one, to load on the pad's own page later with
+   * no internet. Patterns a pad can't run by itself (the ones you play) are left out, and named. */
+  async function downloadPadSet(name, items) {
+    try {
+      const { boardFile, packSet, SET_MAX } = await import("./board/btlc.mjs");
+      const files = [], names = [], out = []; let over = 0;
+      if (items.some(i => !i.text)) toast("Getting the patterns…");
+      for (const i of items) {
+        if (files.length >= SET_MAX) { over++; continue; }
+        const p = BT.parse(await textOf(i)), f = i.played ? { ok: false } : boardFile(p.body, p.headerLines, p.meta, BT.defaultParams(p.meta), !!i.flashing);
+        if (f.ok) { files.push(f.file); names.push(p.meta.name); } else out.push(p.meta.name);
+      }
+      if (!files.length) { toast("A pad can't play these by itself."); return; }
+      const bytes = packSet(files);
+      const a = h("a", { href: URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" })), download: name });
+      document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      toast("Saved a file with " + files.length + (files.length === 1 ? " pattern" : " patterns") + ". On your pad's page, under On this pad, press Load a board file and pick it."
+        + (over ? " A pad holds " + SET_MAX + ", so the last " + over + " didn't go in." : "") + (out.length ? " Left out, a pad can't play these by itself: " + out.join(", ") + "." : ""), 12000);
+      log("info", "Pad set " + name, { patterns: names, bytes: bytes.length });
+    } catch (e) { toast("Couldn't make the file: " + e.message); log("warn", "Pad set: " + e.message); }
+  }
   // today's date on this device, YYYY-MM-DD (toISOString would give the UTC date)
   function localDay() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
   function fmtDate(s) {
@@ -580,7 +601,12 @@
         h("p", { class: "muted", style: "margin:0;flex:1 1 18em" }, h("b", {}, "Even better in your room. "),
           "Play the ", n, n === 1 ? " pattern" : " patterns", " shown here on your lights as a playlist, or download them to try in your own setup."),
         h("div", { class: "actions" }, playBtn, secsSel,
-          h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + setName() + "-" + localDay() + ".zip", shown) }, "Download these (" + n + ")")),
+          h("button", { class: "btn", type: "button", onclick: () => downloadZip("btl-patterns-" + setName() + "-" + localDay() + ".zip", shown) }, "Download these (" + n + ")"),
+          h("button", { class: "btn", type: "button", title: "For a BTL Macropad: one file to load on your pad's page, even with no internet", onclick: () => {
+            const list = listFor();
+            if (!list.length) { toast("Every one of these flashes. Tick \"Include flashing ones\" to put them in."); return; }
+            downloadPadSet("btl-pad-" + setName() + "-" + localDay() + ".btlp", list);
+          } }, "One file for my pad")),
         flashing ? h("label", { class: "chk" }, withFlash, h("span", {}, "Include the " + flashing + " flashing " + (flashing === 1 ? "one" : "ones"))) : null);
     }
     // The showcase at the top: one wide strip that cycles through a few patterns by itself, with a
@@ -1078,7 +1104,7 @@
         copyArmed = false; copyBtn.textContent = "Copy for my pad";
         let b = ""; const u = f.file; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
         await copyText("BTLP:" + btoa(b));
-        toast("Copied. On your pad's page, under Stored patterns, click the Paste box and press Ctrl+V.");
+        toast("Copied. On your pad's page, under On this pad, click the Paste box and press Ctrl+V.");
         log("info", "Copied for the pad", { id: meta.id, bytes: u.length });
       } catch (e) { toast(e.message); log("warn", "Copy for pad: " + e.message); }
     } }, "Copy for my pad");

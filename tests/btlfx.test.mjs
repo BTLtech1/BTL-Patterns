@@ -433,6 +433,18 @@ let spark_at = 10;
 // hue 0 to 1 -> [r, g, b], 0 to 1 (for drawing test frames)
 function hsv(h, sat, val) { const i = Math.floor(h * 6), f = h * 6 - i, p = val * (1 - sat), q = val * (1 - f * sat), t = val * (1 - (1 - f) * sat); return [[val, t, p], [q, val, p], [p, val, t], [p, q, val], [t, p, val], [val, p, q]][i % 6]; }
 
+test("one file for the pad: several board files go in and come out the same", async () => {
+  const { boardFile, packSet, unpackSet, unpackBoard, SET_MAX } = await import("../site/board/btlc.mjs");
+  const files = ["btl-hourglass", "candle", "btl-pinball"].map(id => { const p = BT.parse(readFileSync(path.join(root, "site/library", id + ".btlfx"), "utf8")); return boardFile(p.body, p.headerLines, p.meta, BT.defaultParams(p.meta), false).file; });
+  const set = packSet(files), back = unpackSet(set);
+  assert.equal(back.length, 3);
+  back.forEach((b, i) => assert.deepEqual([...b], [...files[i]]));
+  assert.equal(unpackBoard(back[2]).meta.id, "btl-pinball");
+  assert.throws(() => unpackSet(set.subarray(0, set.length - 5)), /cut short/);
+  assert.throws(() => unpackSet(files[0]), /not a set/);
+  assert.throws(() => packSet(Array(SET_MAX + 1).fill(files[1])));
+});
+
 test("search: an everyday description finds the closest patterns first", () => {
   const idx = searchAll(), top = (q, n = 3) => Search.search(idx, q).slice(0, n).map(r => r.entry.id);
   const beam = top("a small beam of light that travels and changes color as it goes leaving a trail of sparkles behind", 2);
