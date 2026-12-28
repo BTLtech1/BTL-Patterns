@@ -142,6 +142,18 @@
         for (let i = 0; i < N; i++) {
           const R = bytes[i * 3], G = bytes[i * 3 + 1], B = bytes[i * 3 + 2];
           if ((R | G | B) === 0) continue;
+          // A dim LED may only brighten what is under it. Painted solid it was darker than the strip and the haze: a
+          // black circle, while a fully dark LED shows none, so faint backgrounds flicked between circles and grey.
+          if (d === "bare") {
+            const m = Math.max(R, G, B), over = Math.min(1, (LUT[m] * m - 40) / 100);
+            if (over < 1) {
+              ctx.globalAlpha = 1; ctx.globalCompositeOperation = "lighten"; ctx.fillStyle = css(R, G, B);
+              ctx.beginPath(); ctx.arc(this.px[i], this.py[i], r0, 0, Math.PI * 2); ctx.fill();
+              ctx.globalCompositeOperation = "source-over";
+              if (over <= 0) continue;
+            }
+            ctx.globalAlpha = over;
+          }
           ctx.fillStyle = css(R, G, B);
           ctx.beginPath(); ctx.arc(this.px[i], this.py[i], r0, 0, Math.PI * 2); ctx.fill();
         }
