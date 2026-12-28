@@ -438,7 +438,7 @@ test("search: an everyday description finds the closest patterns first", () => {
   const beam = top("a small beam of light that travels and changes color as it goes leaving a trail of sparkles behind", 2);
   assert.deepEqual(beam.sort(), ["dial-comet", "rainbow-comet"]);
   assert.equal(top("northern lights")[0], "aurora");
-  assert.equal(top("falling green code")[0], "matrix");                         // a toy
+  assert.deepEqual(top("falling green code", 2).sort(), ["btl-matrix", "matrix"]);   // the pattern and the toy
   assert.equal(top("police")[0], "police-lights");
   assert.equal(top("sand timer")[0].slice(0, 13), "btl-hourglass");
   assert.equal(top("ping pong game")[0], "pong");

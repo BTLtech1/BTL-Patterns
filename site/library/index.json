@@ -96,6 +96,24 @@
       "reviewed": true,
       "added": "2026-12-20",
       "version": "1.0.0"
+    },
+    {
+      "file": "btl-fusion.btlfx",
+      "reviewed": true,
+      "added": "2026-12-28",
+      "version": "1.0.0"
+    },
+    {
+      "file": "btl-matrix.btlfx",
+      "reviewed": true,
+      "added": "2026-12-28",
+      "version": "1.0.0"
+    },
+    {
+      "file": "btl-pinball.btlfx",
+      "reviewed": true,
+      "added": "2026-12-28",
+      "version": "1.0.0"
     }
   ]
 }

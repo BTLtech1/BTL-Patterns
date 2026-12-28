@@ -1,0 +1,84 @@
+/* btlfx {"btlfx": 1, "id": "btl-matrix", "name": "BTL Matrix", "version": "1.0.0", "author": "BTL",
+  "description": "Green code rain, as on the film's screens. Bright drops fall at their own speeds and leave flickering green trails. On a strip it falls from the far end to the start; on a matrix it falls down the columns. The pattern version of the Matrix toy.",
+  "looks": "Pale green dots fall along the strip leaving fading green trails that flicker, like falling computer code.",
+  "tags": ["green", "retro", "random", "night"], "leds": 150,
+  "params": [
+    {"id": "speed", "label": "Speed", "min": 0.3, "max": 2, "default": 1, "step": 0.05},
+    {"id": "rain", "label": "How much rain", "min": 0.3, "max": 3, "default": 1, "step": 0.1},
+    {"id": "trail", "label": "Trail length", "min": 0.3, "max": 2.5, "default": 1, "step": 0.1},
+    {"id": "hue", "label": "Colour", "min": 0, "max": 1, "default": 0.35, "step": 0.01}
+  ]} */
+
+// The strip is one lane that ends at LED 0. On a matrix every column is a lane, and drops fall to the bottom row.
+// heat is the light left at each place: full as a drop passes, then fading, with the odd place flaring up again
+// the way the characters on the screens change.
+const DROPS = 40;
+const drops = [];
+let heat = null, at = null, lanes = 1, H = 1, pace = 1, wait = 0;
+
+function setup() {
+  lanes = 1; H = N;
+  if (layout.kind === "matrix" && layout.rows >= 6) { lanes = layout.cols; H = layout.rows; }
+  pace = lanes === 1 ? H * clamp(H / 24, 0.4, 1) : Math.max(H, 12);   // (calmer on a very short strip)
+  heat = new Array(lanes * H); at = new Array(lanes * H);
+  heat.fill(0); at.fill(-1);
+  for (let i = 0; i < N; i++) {
+    if (lanes === 1) at[i] = i;
+    else at[Math.round(layout.x[i] * (lanes - 1)) * H + (H - 1 - Math.round(layout.y[i] * (H - 1)))] = i;
+  }
+  for (let k = 0; k < DROPS; k++) drops.push({ on: false, lane: 0, pos: 0, vel: 0, lit: 0 });
+  for (let k = 0; k < 3; k++) { start(); }
+  for (const d of drops) if (d.on) d.pos = random() * H;       // already raining when it starts
+}
+
+function start() {
+  for (const d of drops) {
+    if (d.on) continue;
+    d.on = true; d.lane = randomInt(0, lanes - 1); d.pos = H;
+    d.vel = pace * (0.18 + random() * 0.42);         // top to bottom in about 2 to 5 seconds
+    d.lit = 0.55 + random() * 0.45;                             // some trails are brighter than others
+    return;
+  }
+}
+
+function render(dt, t) {
+  const places = lanes * H, sp = params.speed;
+  const tail = clamp(H / 6, 3, 40) * params.trail;              // about this many LEDs of trail
+  const keep = Math.pow(0.5, dt * 4.3 * pace * 0.39 * sp / tail);
+  for (let i = 0; i < places; i++) {
+    const h = heat[i];
+    if (h <= 0) continue;
+    heat[i] = h * keep;
+    if (heat[i] < 0.015) heat[i] = 0;
+    else if (heat[i] < 0.6 && random() < dt * 0.7) heat[i] *= 1 + 1.2 * random();
+  }
+  let live = 0;
+  for (const d of drops) {
+    if (!d.on) continue;
+    const was = d.pos;
+    d.pos -= d.vel * sp * dt;
+    for (let k = Math.max(0, Math.ceil(d.pos)); k <= was && k < H; k++) heat[d.lane * H + k] = d.lit;   // every LED it passed
+    if (d.pos < -1) d.on = false; else live++;
+  }
+  const want = Math.min(DROPS, Math.max(1, Math.round((lanes === 1 ? clamp(H / 28, 2, 12) : lanes * 0.7) * params.rain)));
+  wait -= dt;
+  if (wait <= 0 && live < want) {                               // irregular, like rain
+    wait = (0.1 + random() * 0.9) / Math.max(sp, 0.5) * (lanes === 1 ? 1 : 4 / lanes);
+    start();
+  }
+  clear();
+  for (let i = 0; i < places; i++) {
+    const h = heat[i];
+    if (h > 0 && at[i] >= 0) setHSV(at[i], params.hue, 0.94, h * h * 0.94);
+  }
+  for (const d of drops) {                                      // the drops: pale, with a soft edge so they glide
+    if (!d.on) continue;
+    const a = Math.floor(d.pos), f = d.pos - a;
+    head(d.lane, a, 1 - f); head(d.lane, a + 1, f);
+  }
+}
+function head(lane, k, w) {
+  if (k < 0 || k >= H) return;
+  const i = at[lane * H + k], h = heat[lane * H + k];
+  if (i >= 0 && w > h * h) setHSV(i, params.hue, 0.34, w);
+}

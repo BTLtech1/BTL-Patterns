@@ -502,6 +502,104 @@
    ],
    "added": "2026-12-20",
    "file": "rolling-wipe-ring.btlfx"
+  },
+  {
+   "id": "btl-fusion",
+   "name": "BTL Fusion",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "Glowing balls roll along the strip and bounce off each other, trading a little colour every time. When two that nearly match meet, they join into a bigger ball. One that grows too big shimmers, then bursts into small balls of fresh colours. The pattern version of the Fusion toy.",
+   "looks": "Coloured balls of light roll back and forth and bounce off each other with sparks; matching ones join into a bigger ball that bursts into many small ones.",
+   "tags": [
+    "game",
+    "particles",
+    "rainbow"
+   ],
+   "seen": [
+    "fast",
+    "sparkles",
+    "changes colour"
+   ],
+   "colours": [
+    "pink",
+    "orange",
+    "red",
+    "green",
+    "purple"
+   ],
+   "amps": 1.5,
+   "settings": [
+    "Speed",
+    "Fewest balls",
+    "Ball size",
+    "How easily they join"
+   ],
+   "added": "2026-12-28",
+   "file": "btl-fusion.btlfx"
+  },
+  {
+   "id": "btl-matrix",
+   "name": "BTL Matrix",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "Green code rain, as on the film's screens. Bright drops fall at their own speeds and leave flickering green trails. On a strip it falls from the far end to the start; on a matrix it falls down the columns. The pattern version of the Matrix toy.",
+   "looks": "Pale green dots fall along the strip leaving fading green trails that flicker, like falling computer code.",
+   "tags": [
+    "green",
+    "retro",
+    "random",
+    "night"
+   ],
+   "seen": [
+    "fast",
+    "travels",
+    "sparkles",
+    "leaves a trail"
+   ],
+   "colours": [
+    "green"
+   ],
+   "amps": 1.1,
+   "settings": [
+    "Speed",
+    "How much rain",
+    "Trail length",
+    "Colour"
+   ],
+   "added": "2026-12-28",
+   "file": "btl-matrix.btlfx"
+  },
+  {
+   "id": "btl-pinball",
+   "name": "BTL Pinball",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "Pinball that plays itself. A paddle at each end shoves the balls or winds up and fires. A fired ball that gets right across brings in a new one. When the strip is full, the paddles squeeze every ball into one block until it bursts in white and a new game starts. The pattern version of the Pinball toy.",
+   "looks": "Coloured balls shoot back and forth between a white paddle at each end; more and more join in until they're squeezed together and burst into white light that crumbles away.",
+   "tags": [
+    "game",
+    "retro",
+    "rainbow",
+    "particles"
+   ],
+   "seen": [
+    "fast",
+    "rainbow"
+   ],
+   "colours": [
+    "green",
+    "pink",
+    "red",
+    "blue"
+   ],
+   "amps": 1.5,
+   "settings": [
+    "Speed",
+    "Balls before it bursts",
+    "Burst brightness"
+   ],
+   "added": "2026-12-28",
+   "file": "btl-pinball.btlfx"
   }
  ],
  "toys": [

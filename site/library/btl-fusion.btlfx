@@ -1,0 +1,132 @@
+/* btlfx {"btlfx": 1, "id": "btl-fusion", "name": "BTL Fusion", "version": "1.0.0", "author": "BTL",
+  "description": "Glowing balls roll along the strip and bounce off each other, trading a little colour every time. When two that nearly match meet, they join into a bigger ball. One that grows too big shimmers, then bursts into small balls of fresh colours. The pattern version of the Fusion toy.",
+  "looks": "Coloured balls of light roll back and forth and bounce off each other with sparks; matching ones join into a bigger ball that bursts into many small ones.",
+  "tags": ["game", "particles", "rainbow"], "leds": 150,
+  "params": [
+    {"id": "speed", "label": "Speed", "min": 0.3, "max": 2, "default": 1, "step": 0.05},
+    {"id": "balls", "label": "Fewest balls", "min": 2, "max": 8, "default": 3, "step": 1},
+    {"id": "size", "label": "Ball size", "min": 0.5, "max": 2, "default": 1, "step": 0.05},
+    {"id": "match", "label": "How easily they join", "min": 0.05, "max": 0.4, "default": 0.13, "step": 0.01}
+  ]} */
+
+// Every list and record is made once and reused, so it also runs on a board (docs/BOARDS.md).
+// size: 1 is a small ball. ghost: seconds left during which it passes through others. hits: once a ball is too big
+// (shaky), how many more bumps it takes. Bumps swap speeds by weight, like real balls.
+const balls = [], sparks = [];
+let wait = 0, beat = 0;
+
+function setup() {
+  for (let k = 0; k < 20; k++) balls.push({ on: false, pos: 0, vel: 0, size: 1, hue: 0, glow: 0, ghost: 0, shaky: false, hits: 0 });
+  for (let k = 0; k < 40; k++) sparks.push({ on: false, pos: 0, vel: 0, life: 0, decay: 1, hue: 0 });
+  const n = fewest() + 1;
+  for (let k = 0; k < n; k++) addBall((k + 0.5) / n * (N - 1), (random() - 0.5) * N * 0.5, random(), 0, 0);
+}
+function addBall(pos, vel, hue, ghost, glow) {
+  for (const b of balls) {
+    if (b.on) continue;
+    b.on = true; b.pos = clamp(pos, 0, N - 1); b.vel = vel; b.size = 1; b.hue = turn(hue); b.ghost = ghost; b.glow = glow; b.shaky = false; b.hits = 0;
+    return;
+  }
+}
+function addSpark(pos, vel, decay, hue) {
+  for (const s of sparks) {
+    if (s.on) continue;
+    s.on = true; s.pos = pos; s.vel = vel; s.life = 1; s.decay = decay; s.hue = turn(hue);
+    return;
+  }
+}
+function turn(h) { return h - Math.floor(h); }                 // round the colour wheel, 0 to 1
+function radius(size) { return Math.max(clamp(N * 0.03, 0.6, 2), N * 0.018) * params.size * Math.sqrt(size); }
+// How many balls to keep going: never so many that they crowd the strip, which would flicker
+function fewest() { return Math.max(2, Math.min(params.balls, Math.floor(N / (radius(1) * 9)))); }
+function pace() { return N * params.speed * clamp(N / 60, 0.4, 1) / Math.max(1, params.size); }   // (big balls and short strips: calmer)
+
+function burst(b) {
+  const n = Math.min(8, Math.round(b.size)), base = random(), at = b.pos, v = b.vel;
+  b.on = false;
+  for (let k = 0; k < 12; k++) addSpark(at, (random() - 0.5) * N * 1.2, 0.5 + random() * 0.4, random());
+  for (let k = 0; k < n; k++) {
+    const out = (k - (n - 1) * 0.5) / (n * 0.5);
+    addBall(at + out * 2, v * 0.3 + out * N * 0.35, base + k / n, 0.42, 1);   // they fly through each other at first
+  }
+}
+function bumped(b) {                                           // each bump on a ball that's too big uses one up
+  if (!b.on || !b.shaky) return;
+  b.hits -= 1;
+  if (b.hits <= 0) burst(b); else b.glow = 1;
+}
+function meet(a, b) {
+  const gap = b.pos - a.pos, ra = radius(a.size), reach = ra + radius(b.size);
+  if (Math.abs(gap) >= reach) return;
+  const way = gap >= 0 ? 1 : -1;
+  if ((a.vel - b.vel) * way <= 0) return;                      // already moving apart
+  const d = turn(b.hue - a.hue + 0.5) - 0.5, m = a.size + b.size, spot = a.pos + gap * ra / reach;
+  if (!a.shaky && !b.shaky && Math.abs(d) < params.match) {    // close in colour: they join
+    a.pos = (a.pos * a.size + b.pos * b.size) / m;
+    a.vel = (a.vel * a.size + b.vel * b.size) / m;
+    a.hue = turn(a.hue + d * b.size / m);
+    a.size = m; a.glow = 1.3; b.on = false;
+    for (let k = 0; k < 10; k++) addSpark(a.pos, (k < 5 ? -1 : 1) * N * (0.15 + 0.07 * (k % 5)), 0.6, a.hue);
+    if (m >= 5) { a.hits = randomInt(0, 2); a.shaky = true; if (a.hits === 0) burst(a); }
+    return;
+  }
+  const va = ((a.size - b.size) * a.vel + 2 * b.size * b.vel) / m, vb = ((b.size - a.size) * b.vel + 2 * a.size * a.vel) / m;
+  a.vel = va; b.vel = vb;
+  a.hue = turn(a.hue + d * 0.3); b.hue = turn(b.hue - d * 0.3);
+  a.glow = Math.max(a.glow, 0.5); b.glow = Math.max(b.glow, 0.5);
+  for (let k = 0; k < 4; k++) addSpark(spot, (random() - 0.5) * N * 0.5, 0.45, a.hue + d * 0.2);
+  const over = (reach - Math.abs(gap)) * 0.5 * way;            // nudged apart so they don't stick
+  a.pos -= over; b.pos += over;
+  bumped(a); bumped(b);
+}
+function step(dt) {
+  const hi = N - 1, slow = pace() * 0.07, fast = pace() * 0.5, dim = Math.pow(0.03, dt);
+  let count = 0;
+  for (const b of balls) {
+    if (!b.on) continue;
+    count++;
+    if (b.ghost > 0) b.ghost -= dt;
+    b.glow *= dim;
+    const way = b.vel < 0 ? -1 : 1, sp = Math.abs(b.vel);      // kept moving, but not crazily fast
+    if (sp < slow) b.vel = way * (sp + (slow - sp) * dt * 2 + 0.01);
+    if (sp > fast) b.vel = way * (sp - (sp - fast) * Math.min(1, dt * 3));
+    b.pos += b.vel * dt;
+    const r = radius(b.size);
+    if (b.pos < r && b.vel < 0) { b.pos = r; b.vel = -b.vel; }
+    if (b.pos > hi - r && b.vel > 0) { b.pos = hi - r; b.vel = -b.vel; }
+    b.pos = clamp(b.pos, 0, hi);
+  }
+  for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
+    const a = balls[i], b = balls[j];
+    if (a.on && b.on && a.ghost <= 0 && b.ghost <= 0) meet(a, b);
+  }
+  wait -= dt;
+  if (count < fewest() && wait <= 0) {                     // never let it run dry
+    wait = 1.5;
+    const far = random() < 0.5, v = N * (0.15 + random() * 0.2);
+    addBall(far ? hi - 1 : 1, far ? -v : v, random(), 0, 0);
+  }
+}
+function render(dt, t) {
+  step(dt * 0.5); step(dt * 0.5);                              // two half steps, so fast balls can't pass through each other
+  beat = (beat + dt * 1.5) % 1;
+  clear();
+  for (const b of balls) {
+    if (!b.on) continue;
+    const r = radius(b.size), sat = 1 - Math.min(1, b.glow) * 0.6, lit = b.shaky ? 0.72 + 0.28 * Math.sin(beat * PI2) : 1;
+    const from = Math.max(0, Math.floor(b.pos - r)), to = Math.min(N - 1, Math.ceil(b.pos + r));
+    for (let i = from; i <= to; i++) {
+      const e = 1 - Math.abs(i - b.pos) / (r + 0.5);
+      if (e <= 0) continue;
+      const v = e > 0.5 ? 1 : e * 2;                           // solid middle, soft edge
+      addHSV(i, b.hue, sat, v * v * lit);
+    }
+  }
+  const drag = Math.pow(0.2, dt);
+  for (const s of sparks) {
+    if (!s.on) continue;
+    s.pos += s.vel * dt; s.vel *= drag; s.life -= s.decay * dt;
+    if (s.life <= 0 || s.pos < 0 || s.pos > N - 1) { s.on = false; continue; }
+    addHSV(Math.round(s.pos), s.hue, 1, s.life * 0.8);
+  }
+}
