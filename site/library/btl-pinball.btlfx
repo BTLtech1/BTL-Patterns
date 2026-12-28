@@ -1,4 +1,4 @@
-/* btlfx {"btlfx": 1, "id": "btl-pinball", "name": "BTL Pinball", "version": "1.0.0", "author": "BTL",
+/* btlfx {"btlfx": 1, "id": "btl-pinball", "name": "BTL Pinball", "version": "1.1.0", "author": "BTL",
   "description": "Pinball that plays itself. A paddle at each end shoves the balls or winds up and fires. A fired ball that gets right across brings in a new one. When the strip is full, the paddles squeeze every ball into one block until it bursts in white and a new game starts. The pattern version of the Pinball toy.",
   "looks": "Coloured balls shoot back and forth between a white paddle at each end; more and more join in until they're squeezed together and burst into white light that crumbles away.",
   "tags": ["game", "retro", "rainbow", "particles"], "leds": 150,
@@ -109,7 +109,7 @@ function step(dt) {
     if (b.hot > 0) b.hot -= dt;
     b.vel *= slow;
     if (Math.abs(b.vel) < 0.6) b.vel = 0;
-    const top = N < 100 ? N * 0.45 : N * (b.hot > 0 ? 2.2 : 1.5);   // fast balls in few LEDs would flicker
+    const top = N < 100 ? N * 0.45 : N * (b.hot > 0 ? 0.9 : 0.6);   // fast balls in few LEDs would flicker
     b.vel = clamp(b.vel, -top, top);
     b.pos += b.vel * dt;
     const near = b.pos <= left + 0.6 ? 0 : b.pos >= right - 0.6 ? 1 : -1;

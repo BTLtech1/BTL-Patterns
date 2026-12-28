@@ -162,7 +162,7 @@ BTL Pinball (btl-pinball)
   https://btlstudios.org/patterns/#/p/btl-pinball
   Looks like: Coloured balls shoot back and forth between a white paddle at each end; more and more join in until they're squeezed together and burst into white light that crumbles away.
   About: Pinball that plays itself. A paddle at each end shoves the balls or winds up and fires. A fired ball that gets right across brings in a new one. When the strip is full, the paddles squeeze every ball into one block until it bursts in white and a new game starts. The pattern version of the Pinball toy.
-  Measured: fast, rainbow, green, pink, red, blue
+  Measured: fast, sparkles, pulses, rainbow, green, blue, white, red, pink
   Tags: game, retro, rainbow, particles
   Settings: Speed; Balls before it bursts; Burst brightness
   File: https://btlstudios.org/patterns/library/btl-pinball.btlfx

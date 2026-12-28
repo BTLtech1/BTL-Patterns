@@ -572,7 +572,7 @@
   {
    "id": "btl-pinball",
    "name": "BTL Pinball",
-   "version": "1.0.0",
+   "version": "1.1.0",
    "author": "BTL",
    "description": "Pinball that plays itself. A paddle at each end shoves the balls or winds up and fires. A fired ball that gets right across brings in a new one. When the strip is full, the paddles squeeze every ball into one block until it bursts in white and a new game starts. The pattern version of the Pinball toy.",
    "looks": "Coloured balls shoot back and forth between a white paddle at each end; more and more join in until they're squeezed together and burst into white light that crumbles away.",
@@ -584,21 +584,25 @@
    ],
    "seen": [
     "fast",
+    "sparkles",
+    "pulses",
     "rainbow"
    ],
    "colours": [
     "green",
-    "pink",
+    "blue",
+    "white",
     "red",
-    "blue"
+    "pink"
    ],
-   "amps": 1.5,
+   "amps": 2.1,
    "settings": [
     "Speed",
     "Balls before it bursts",
     "Burst brightness"
    ],
    "added": "2026-12-28",
+   "updated": "2026-12-28",
    "file": "btl-pinball.btlfx"
   }
  ],

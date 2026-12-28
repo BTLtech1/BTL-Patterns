@@ -2189,7 +2189,7 @@ struct Rocket { float pos, prev, vel, age; int8_t dir; uint8_t hue; bool live, t
       if (q.life > 0) { q.life -= dt; if (q.life <= 0) { q.life = 0; q.kind = 0; } }
       q.vel *= powf(0.80f, dt);                              // rolls to a stop if you leave it alone
       if (fabsf(q.vel) < 0.6f) q.vel = 0;
-      float top = len * (q.life > 0 ? 2.2f : 1.5f);
+      float top = len * (q.life > 0 ? 0.9f : 0.6f);         // (strip lengths a second: 2.2 and 1.5 before 1.53.1, too frantic to follow)
       if (len < 100 && bot(0) && bot(1)) top = len * 0.45f;  // playing itself on a short strip: fast balls in so few LEDs would flicker
       if (q.vel > top) q.vel = top; if (q.vel < -top) q.vel = -top;
       q.pos += q.vel * dt;
