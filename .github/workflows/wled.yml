@@ -81,6 +81,7 @@ jobs:
 
   publish:
     needs: build
+    if: github.ref == 'refs/heads/main'      # run by hand on another branch: only builds, to try the files first
     runs-on: ubuntu-latest
     permissions:
       pages: write

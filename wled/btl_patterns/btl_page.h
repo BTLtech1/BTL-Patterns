@@ -1,5 +1,6 @@
 // The light's own page for its BTL patterns: http://<light>/btl
-// It lists the patterns on the light, plays and removes them, takes .btlp files, and (opened by the pattern
+// It lists the patterns on the light, plays and removes them, takes .btlp files (one pattern, or the website's
+// "One file for my pad" with several in it), and (opened by the pattern
 // library's "Send to my WLED light" button as /btl#add/p/<id>) fetches a pattern from the library.
 // The library is https and the light is http, so the library can't talk to the light itself: this page loads
 // the library's player in a hidden frame, asks it for the pattern's board file, and stores it.
@@ -14,14 +15,14 @@ ul{list-style:none;padding:0}li{display:flex;gap:8px;align-items:center;padding:
 <div id="up" hidden><div id="upt"></div><p><button class="m" id="upb">Update now</button></p></div>
 <div id="msg" role="status"></div>
 <ul id="l"></ul>
-<p><button id="fb">Add a pattern file</button><input id="f" type="file" accept=".btlp" multiple hidden></p>
+<p><button id="fb">Add a pattern file</button><input id="f" type="file" multiple hidden></p>
 <p class="q">Each pattern shows in the light's effect list as "BTL" and its name. Reload the light's own page to see new ones. Speed is the pattern's clock; the other sliders are the pattern's settings.</p>
 <p class="q">More patterns: <a id="lib" target="_blank" rel="noopener">the BTL pattern library</a> (press "Send to my WLED light" on a pattern).</p>
 <p class="q" id="ver"></p>
 <p><a href="/">Back to the light's controls</a></p>
 <script>
 const SITE="https://btltech1.github.io/BTL-Patterns/",LIBS=["https://btlstudios.org/patterns/","https://btltech1.github.io/btl-macropad/patterns/"],$=i=>document.getElementById(i);
-let gen=-1,frame=null,route="",agreed=false,max=8,mine="",libAt=0;
+let gen=-1,frame=null,route="",agreed=false,max=16,mine="",libAt=0;
 $("lib").href=LIBS[0];
 const say=t=>{$("msg").textContent=t};
 const locked="This light is locked with a PIN. Unlock it on the light's own page, then try again.";
@@ -46,7 +47,17 @@ async function put(name,bytes,title){
   say(it.name+" is on the light. It's in the effect list as BTL "+it.name+".");
   const m=$("msg");m.append(" ",btn("Play it now",()=>play(it),true));return true}
 $("fb").onclick=()=>$("f").click();
-$("f").onchange=async e=>{for(const f of e.target.files)await put(fileName(f.name)+".btlp",new Uint8Array(await f.arrayBuffer()),f.name);e.target.value=""};
+// One file with several patterns: "BTLS", 1, how many, then each one's length (two bytes, low first) and its board file
+function setOf(b){const o=[];let at=6;try{for(let i=0;i<b[5];i++){const n=b[at]|b[at+1]<<8,f=b.slice(at+2,at+2+n);if(b[4]!=1||n<16||f.length!=n)return null;
+  const m=JSON.parse(new TextDecoder().decode(f.slice(7,7+(f[5]|f[6]<<8))));o.push({file:fileName(m.id)+".btlp",name:String(m.name||m.id).slice(0,48),flash:!!m.flashing,bytes:f});at+=2+n}}catch(e){return null}return o.length?o:null}
+async function putSet(L){let d=await list(),n=0;const no=[],full=[];
+  for(const p of L){if(!d.items.some(x=>x.file==p.file)&&d.items.length+d.extra>=d.max){full.push(p.name);continue}
+    if(await put(p.file,p.bytes,p.name))n++;else no.push(p.name);d=await list()}
+  const fl=L.filter(p=>p.flash&&!full.includes(p.name)).map(p=>p.name);
+  say(n+" of "+L.length+" patterns are on the light."+(full.length?" No room for: "+full.join(", ")+". Remove some and load the file again.":"")+(no.length?" Didn't work: "+no.join(", ")+".":"")+(fl.length?" ⚠ Flashing: "+fl.join(", ")+".":""))}
+$("f").onchange=async e=>{for(const f of [...e.target.files]){if(f.size>4e5){say(f.name+" isn't a board pattern file.");continue}
+  const b=new Uint8Array(await f.arrayBuffer());if(String.fromCharCode(...b.slice(0,4))=="BTLS"){const L=setOf(b);if(L)await putSet(L);else say(f.name+" is damaged, or from a newer website. Download it again.")}
+  else await put(fileName(f.name)+".btlp",b,f.name)}e.target.value=""};
 // ---- a pattern sent from the library: /btl#add/p/<id> (or /s/<shared>), "&ok" when flashing was already agreed
 function ask(text,yes,go){$("askt").textContent=text;$("yes").textContent=yes;$("ask").hidden=false;$("yes").onclick=()=>{$("ask").hidden=true;go()};$("no").onclick=()=>{$("ask").hidden=true;say("")}}
 // The library's player (a hidden page) makes the board file. It comes from btlstudios.org; if that doesn't answer

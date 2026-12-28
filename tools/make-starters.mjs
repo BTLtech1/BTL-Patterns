@@ -13,12 +13,11 @@ import { boardFile } from "../site/board/btlc.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BT = createRequire(import.meta.url)(path.join(root, "site/engine/btlfx-core.js"));
-// Never one that flashes: these play on a board nobody has set up yet. The light holds 8, so it gets 4 and
-// keeps 4 places free; the pad holds 12 and gets 8. The classic ESP32 pad has no room for all of those: it
-// builds with STARTERS_FEW and gets the first four.
-export const LIGHT = ["candle", "aurora", "fireflies", "ocean-waves"];
-export const PAD = [...LIGHT, "amber-ember", "rainbow-comet", "rolling-wipe", "btl-hourglass"];
-const FEW = LIGHT.length;
+// Never one that flashes: these play on a board nobody has set up yet. The light holds 16 and the pad 12: both
+// get 8 and keep the rest free. The classic ESP32 pad builds with STARTERS_FEW and gets the first four.
+export const PAD = ["candle", "aurora", "fireflies", "ocean-waves", "amber-ember", "rainbow-comet", "rolling-wipe", "btl-hourglass"];
+export const LIGHT = PAD;
+const FEW = 4;
 
 export function header(ids) {
   let out = `// The patterns a brand new board starts with. Made by tools/make-starters.mjs in BTL-Patterns: don't edit by hand.

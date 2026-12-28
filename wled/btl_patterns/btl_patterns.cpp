@@ -22,8 +22,8 @@
 #include "btl_page.h"
 #endif
 
-#define BTL_ADDON_VERSION "0.4.0"   // keep in step with wled/VERSION
-#define BTL_SLOTS      8            // effects kept in WLED's list (more files than this are not listed)
+#define BTL_ADDON_VERSION "0.5.0"   // keep in step with wled/VERSION
+#define BTL_SLOTS      16           // effects kept in WLED's list (more files than this are not listed)
 #define BTL_MAX_FILE   24576        // biggest .btlp read
 #define BTL_MAX_META   4000         // biggest header (name and settings) in a .btlp
 #define BTL_KEEP_FREE  40960        // memory left for WLED itself when the player's memory is taken
@@ -58,7 +58,7 @@ int      extraFiles = 0;            // .btlp files that found no free slot
 uint32_t lastScanMs = 0;
 volatile bool wantScan = false;     // asked for by the page (web requests run beside the lights, so they only leave notes)
 char     wantDelete[36] = "";
-char     listJson[1024] = "{\"v\":\"" BTL_ADDON_VERSION "\",\"gen\":0,\"max\":8,\"extra\":0,\"items\":[]}";
+char     listJson[2048] = "{\"v\":\"" BTL_ADDON_VERSION "\",\"gen\":0,\"max\":16,\"extra\":0,\"items\":[]}";
 
 btl::Vm*  vm = nullptr;
 uint32_t* arena = nullptr;
@@ -199,7 +199,7 @@ void readMap() {
   mapRead = true;
   File f = WLED_FS.open(BTL_MAP_FILE, "r");
   if (!f) return;
-  DynamicJsonDocument d(1024);
+  DynamicJsonDocument d(2048);
   if (!deserializeJson(d, f)) {
     int i = 0;
     for (JsonVariant v : d["slots"].as<JsonArray>()) {
@@ -214,7 +214,7 @@ void readMap() {
 void writeMap() {
   File f = WLED_FS.open(BTL_MAP_FILE, "w");
   if (!f) return;
-  DynamicJsonDocument d(1024);
+  DynamicJsonDocument d(2048);
   JsonArray a = d.createNestedArray("slots");
   for (int i = 0; i < BTL_SLOTS; i++) a.add(slots[i].file[0] ? slots[i].file + 1 : "");
   serializeJson(d, f);
@@ -463,7 +463,10 @@ void play(int slot) {
 // WLED wants one plain function per effect.
 #define BTL_FN(n) void mode_btl_##n() { play(n); }
 BTL_FN(0) BTL_FN(1) BTL_FN(2) BTL_FN(3) BTL_FN(4) BTL_FN(5) BTL_FN(6) BTL_FN(7)
-void (*const BTL_FNS[BTL_SLOTS])() = { mode_btl_0, mode_btl_1, mode_btl_2, mode_btl_3, mode_btl_4, mode_btl_5, mode_btl_6, mode_btl_7 };
+BTL_FN(8) BTL_FN(9) BTL_FN(10) BTL_FN(11) BTL_FN(12) BTL_FN(13) BTL_FN(14) BTL_FN(15)
+void (*const BTL_FNS[BTL_SLOTS])() = {
+  mode_btl_0, mode_btl_1, mode_btl_2, mode_btl_3, mode_btl_4, mode_btl_5, mode_btl_6, mode_btl_7,
+  mode_btl_8, mode_btl_9, mode_btl_10, mode_btl_11, mode_btl_12, mode_btl_13, mode_btl_14, mode_btl_15 };
 
 #ifndef BTL_HOST_TEST
 // The BTL Macropad that drives this light, for the "BTL Macropad" button on WLED's top bar. A pad asks the light

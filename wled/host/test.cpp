@@ -34,9 +34,9 @@ static const char* playing() { for (size_t i = 0; i < strip.names.size(); i++) i
 
 static int newLight() {
   theUsermod->setup();
-  CHECK(shown() == 4 && find("Candle") >= 0 && find("Aurora") >= 0 && find("Fireflies") >= 0 && find("Ocean Waves") >= 0, "a new light starts with the four starter patterns");
-  CHECK(extraFiles == 0 && fs::exists(shim::fsRoot + "/btl.json"), "and room for four more");
-  for (const char* n : {"Candle", "Aurora", "Fireflies", "Ocean Waves"}) {
+  CHECK(shown() == 8 && find("Candle") >= 0 && find("Aurora") >= 0 && find("Fireflies") >= 0 && find("Hourglass") >= 0, "a new light starts with the eight starter patterns");
+  CHECK(extraFiles == 0 && fs::exists(shim::fsRoot + "/btl.json"), "and room for eight more");
+  for (const char* n : {"Candle", "Aurora", "Fireflies", "Ocean Waves", "Amber Ember", "Rainbow Comet", "Rolling Wipe", "Hourglass"}) {
     Segment& s = strip.segs[0]; s = Segment(); int m = find(n); defaults(s, strip.names[m]);
     int most = 0; for (int k = 0; k < 30; k++) { run(m, 0, 10); int l = lit(s); if (l > most) most = l; }
     CHECK(most > 0 && !lastErr[0], n);
@@ -47,7 +47,7 @@ static int newLight() {
   wait(400); CHECK(shim::shorts == 1 && bri == 0 && !strcmp(playing(), "-"), "then turns the light off");
   press(100); wait(400); CHECK(shim::shorts == 2 && bri == 128, "and on again");
   std::string seen;
-  for (int i = 0; i < 4; i++) { press(100); wait(100); press(100); wait(500); seen += std::string(playing()).substr(0, 10) + "|"; CHECK(strncmp(playing(), "BTL ", 4) == 0, "a double press plays a pattern"); }
+  for (int i = 0; i < 8; i++) { press(100); wait(100); press(100); wait(500); seen += std::string(playing()).substr(0, 10) + "|"; CHECK(strncmp(playing(), "BTL ", 4) == 0, "a double press plays a pattern"); }
   printf("  double presses: %s\n", seen.c_str());
   const char* first = nullptr; { std::string a = seen.substr(0, seen.find('|')); press(100); wait(100); press(100); wait(500); first = playing(); CHECK(std::string(first).substr(0, 10) == a, "after the last it starts over"); }
   CHECK(shim::shorts == 2 && bri == 128, "without turning the light off");
@@ -61,8 +61,8 @@ static int newLight() {
   buttons[0].macroDoublePress = 7; press(100); wait(100); press(100); wait(500);
   CHECK(shim::doubles == 1 && strip.segs[0].mode == mode, "a double press with its own preset is left to WLED"); buttons[0].macroDoublePress = 0;
   buttons[0].type = BTN_TYPE_SWITCH; press(100); wait(500); CHECK(shim::shorts == was && strip.segs[0].mode == mode, "a switch isn't a push button"); buttons[0].type = BTN_TYPE_PUSH;
-  strcpy(wantDelete, "candle.btlp"); tick(20); CHECK(shown() == 3, "one removed");
-  for (const char* n : {"aurora.btlp", "fireflies.btlp", "ocean-waves.btlp"}) { strcpy(wantDelete, n); tick(20); }
+  strcpy(wantDelete, "candle.btlp"); tick(20); CHECK(shown() == 7, "one removed");
+  for (const char* n : {"aurora.btlp", "fireflies.btlp", "ocean-waves.btlp", "amber-ember.btlp", "rainbow-comet.btlp", "rolling-wipe.btlp", "btl-hourglass.btlp"}) { strcpy(wantDelete, n); tick(20); }
   CHECK(shown() == 0, "all removed");
   press(100); CHECK(shim::shorts == was + 1, "with no patterns a press acts at once, as in plain WLED");
   printf(fails ? "%d checks failed\n" : "all good\n", fails);
@@ -155,10 +155,21 @@ int main(int argc, char** argv) {
     fs::last_write_time(shim::fsRoot + "/candle.btlp", fs::file_time_type::clock::now() + std::chrono::seconds(5));
     tick(6000);
     CHECK(find("Ocean Waves") == can, "a replaced file is read again");
-    for (const char* n : {"rainbow-comet.btlp", "beat-pulse.btlp", "amber-ember.btlp", "aurora.btlp"}) add(src, n);
+    // every library pattern, and copies with the longest names a file can have, so there are more than fit
+    for (auto& e : fs::directory_iterator(src)) if (e.path().extension() == ".btlp") add(src, e.path().filename().string());
+    for (char c = 'a'; c < 'k'; c++) fs::copy_file(src + "/aurora.btlp", shim::fsRoot + "/" + std::string(28, 'x') + c + ".btlp");
+    int files = 0; for (auto& e : fs::directory_iterator(shim::fsRoot)) { char m[4] = ""; std::ifstream in(e.path(), std::ios::binary); in.read(m, 4); files += e.path().extension() == ".btlp" && !memcmp(m, "BTLP", 4); }
     wantScan = true; tick(30);
     printf("  full: %d showing, %d not listed   %s\n", shown(), extraFiles, listJson);
-    CHECK(shown() == BTL_SLOTS && extraFiles == 2, "eight are listed; the rest are counted as not listed"); }
+    CHECK(BTL_SLOTS == 16 && shown() == 16 && extraFiles > 0, "sixteen are listed; the rest are counted as not listed");
+    printf("  %d files on the light, the list is %d of %d bytes\n", files, (int)strlen(listJson), (int)sizeof(listJson));
+    int listed = 0; for (const char* p = listJson; (p = strstr(p, "\"fx\":")); p++) listed++;
+    CHECK(listed == 16 && !strcmp(listJson + strlen(listJson) - 2, "]}"), "the page's list holds all sixteen");
+    // the light starts again: every pattern is back in the same place
+    std::vector<std::string> was; for (auto& x : slots) was.push_back(x.file);
+    mapRead = false; for (auto& x : slots) emptySlot(x); scan(true);
+    bool same = true; for (int i = 0; i < BTL_SLOTS; i++) same = same && was[i] == slots[i].file;
+    CHECK(same, "after a restart each pattern is in the same place"); }
 
   tick(6000);
   CHECK(info().find("BTL playing") == std::string::npos, "player let go after 5 quiet seconds");
