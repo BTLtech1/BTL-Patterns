@@ -119,6 +119,21 @@ inline void toggleOnOff() { if (bri == 0) bri = briLast; else { briLast = bri; b
 inline void stateUpdated(uint8_t) { shim::updates++; }
 inline void shortPressAction(uint8_t = 0) { shim::shorts++; toggleOnOff(); }
 
+// WLED's clock (Toki), counting by millis() like the real one
+#define CALL_MODE_DIRECT_CHANGE 1
+#define TOKI_TS_NONE 0
+#define TOKI_TS_JSON 70
+struct Toki {
+  uint32_t full = 0, unix = 0; uint8_t src = TOKI_TS_NONE;
+  uint32_t second() { uint32_t n = (millis() - full) / 1000; full += n * 1000; unix += n; return unix; }
+  uint8_t getTimeSource() { return src; }
+};
+inline Toki toki;
+inline void setTimeFromAPI(uint32_t t) { toki.unix = t; toki.full = millis(); toki.src = TOKI_TS_JSON; }
+namespace shim { inline uint32_t clockFlash = 0; inline int clockWrites = 0; }   // where the add-on keeps the last known time
+inline uint32_t clockLoad() { return shim::clockFlash; }
+inline void clockSave(uint32_t t) { shim::clockFlash = t; shim::clockWrites++; }
+
 struct um_data_t { size_t u_size; int* u_type; void** u_data; };
 #define USERMOD_ID_UNSPECIFIED 1
 #define USERMOD_ID_AUDIOREACTIVE 32

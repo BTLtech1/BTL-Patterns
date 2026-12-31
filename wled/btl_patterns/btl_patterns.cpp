@@ -10,6 +10,8 @@
 // A brand new light starts with a few patterns (starters.h). The board's button (BOOT): press = on/off as in
 // WLED, double press = the next BTL pattern.
 //
+// It can also turn the light on at sunset and off at sunrise, all year, with no internet (see "the sun timer").
+//
 // One BTL pattern runs at a time; a second segment asking for one stays dark. If a pattern can't run, the
 // first LED glows dim red and the reason is on WLED's Info page.
 //
@@ -17,12 +19,14 @@
 #include "wled.h"
 #include "btlvm.h"
 #include "starters.h"
+#include "sun.h"
 #include <new>
 #ifndef BTL_HOST_TEST
 #include "btl_page.h"
+#include <Preferences.h>
 #endif
 
-#define BTL_ADDON_VERSION "0.5.0"   // keep in step with wled/VERSION
+#define BTL_ADDON_VERSION "0.6.0"   // keep in step with wled/VERSION
 #define BTL_SLOTS      16           // effects kept in WLED's list (more files than this are not listed)
 #define BTL_MAX_FILE   24576        // biggest .btlp read
 #define BTL_MAX_META   4000         // biggest header (name and settings) in a .btlp
@@ -468,6 +472,76 @@ void (*const BTL_FNS[BTL_SLOTS])() = {
   mode_btl_0, mode_btl_1, mode_btl_2, mode_btl_3, mode_btl_4, mode_btl_5, mode_btl_6, mode_btl_7,
   mode_btl_8, mode_btl_9, mode_btl_10, mode_btl_11, mode_btl_12, mode_btl_13, mode_btl_14, mode_btl_15 };
 
+// ---------------------------------------------------------------- the sun timer
+// On at sunset, off at sunrise. The light needs its place (typed in once) and the time. WLED's clock is set by any
+// phone or computer that opens the light's page, by the internet if there is any, or by a clock chip (WLED's RTC
+// add-on). It is lost when the power goes, so the last known time is kept in the light every ten minutes and
+// carried on from: after a power cut the clock is behind by as long as the cut lasted, until something sets it.
+// It only acts when day turns to night or back (and once after starting), so a light you switch by hand stays
+// that way until the next sunset or sunrise.
+#define BTL_SUN_SAVE_S  600
+#define BTL_SUN_FIRST_S 1767225600u   // 2026: any clock before this is wrong
+struct SunSet { bool on = false; float lat = 0, lon = 0; int16_t a = 0, b = 0; };   // a, b: minutes after sunset and after sunrise (minus = before)
+SunSet   sunCfg;
+bool     sunPlace = false;          // it has been told where it is
+bool     clockSure = false;         // set by something since it started, not carried on from before
+uint32_t guessS = 0, guessMs = 0;   // the carried-on clock: seconds, and the millis() that goes with it
+uint32_t savedS = 0;                // when the clock was last stored
+int8_t   sunWas = -1;               // -1 not known yet, 0 day, 1 night
+sun::Now sunNow;
+uint32_t sunLookS = 0;              // when it was last worked out
+bool     sunLookAgain = true;
+uint32_t sunTickMs = 0;
+
+#ifndef BTL_HOST_TEST
+uint32_t clockLoad() { Preferences p; if (!p.begin("btlsun", true)) return 0; uint32_t t = p.getUInt("t", 0); p.end(); return t; }
+void clockSave(uint32_t t) { Preferences p; if (p.begin("btlsun", false)) { p.putUInt("t", t); p.end(); } }
+#endif
+
+uint32_t clockNow() {               // seconds since 1970, or 0 if nobody ever told it
+  uint32_t t = toki.second();
+  clockSure = toki.getTimeSource() != TOKI_TS_NONE && t >= BTL_SUN_FIRST_S;
+  if (clockSure) return t;
+  if (!guessS) return 0;
+  uint32_t ran = (millis() - guessMs) / 1000;               // (counted up in steps, so millis() starting over is fine)
+  guessS += ran; guessMs += ran * 1000;
+  return guessS;
+}
+void sunStart() { guessS = clockLoad(); if (guessS < BTL_SUN_FIRST_S) guessS = 0; guessMs = millis(); savedS = guessS; sunWas = -1; sunLookAgain = true; }
+void sunLoop() {
+  if (millis() - sunTickMs < 1000) return;
+  sunTickMs = millis();
+  uint32_t t = clockNow();
+  if (!t) return;
+  if (t - savedS >= BTL_SUN_SAVE_S) { if (sunCfg.on) clockSave(t); savedS = t; }   // (a clock that was put back also counts)
+  if (!sunCfg.on || !sunPlace) { sunWas = -1; return; }
+  if (millis() < 6000) return;                              // let WLED's own power-on look come up first
+  if (sunLookAgain || t < sunLookS || t - sunLookS > 600 || (sunNow.next && t >= sunNow.next)) {
+    sunNow = sun::look(t, sunCfg.lat, sunCfg.lon, sunCfg.a, sunCfg.b); sunLookS = t; sunLookAgain = false;
+  }
+  if (sunWas == (int8_t)sunNow.dark) return;
+  sunWas = sunNow.dark;
+  if (sunNow.dark == (bri > 0)) return;                     // already right
+  toggleOnOff();
+  stateUpdated(CALL_MODE_DIRECT_CHANGE);
+}
+// What the page shows. Times are world time; the page turns them into yours.
+int sunJson(char* out, size_t n) {
+  uint32_t t = clockNow();
+  int64_t from = 0, to = 0;
+  if (t && sunPlace) {                                      // the night it is in, or the next one
+    int32_t d = (int32_t)floor((t + sunCfg.lon * 240.0) / 86400.0);
+    for (int32_t k = d - 1; k <= d + 1; k++) { if (sun::night(k, sunCfg.lat, sunCfg.lon, sunCfg.a, sunCfg.b, from, to) && to > (int64_t)t) break; from = to = 0; }
+  }
+  return snprintf(out, n, "{\"on\":%s,\"place\":%s,\"lat\":%.2f,\"lon\":%.2f,\"a\":%d,\"b\":%d,\"t\":%lu,\"sure\":%s,\"from\":%lu,\"to\":%lu}",
+    sunCfg.on ? "true" : "false", sunPlace ? "true" : "false", sunCfg.lat, sunCfg.lon, sunCfg.a, sunCfg.b, (unsigned long)t, clockSure ? "true" : "false", (unsigned long)from, (unsigned long)to);
+}
+bool sunGood(const SunSet& s) { return s.lat >= -90 && s.lat <= 90 && s.lon >= -180 && s.lon <= 180 && s.a >= -180 && s.a <= 180 && s.b >= -180 && s.b <= 180; }
+void sunUse(const SunSet& s) { sunCfg = s; sunPlace = true; sunWas = -1; sunLookAgain = true; }
+SunSet        sunWant;              // left by a web request for loop()
+volatile bool sunWanted = false;
+volatile uint32_t timeWanted = 0;
+
 #ifndef BTL_HOST_TEST
 // The BTL Macropad that drives this light, for the "BTL Macropad" button on WLED's top bar. A pad asks the light
 // for its state every few seconds (HTTP, "ESP32HTTPClient"); the spotter below notes who asks, loop() checks once
@@ -512,7 +586,22 @@ class BtlPatternsUsermod : public Usermod {
     for (int i = 0; i < BTL_SLOTS; i++) { emptySlot(slots[i]); slots[i].fx = strip.addEffect(255, BTL_FNS[i], slots[i].label); }
     addStarters();
     scan(true);
+    sunStart();
 #ifndef BTL_HOST_TEST
+    // the sun timer: read it, set the clock (?t=, like WLED's own page does), or change it (?on=&lat=&lon=&a=&b=)
+    server.on("/btl/sun", HTTP_GET, [](AsyncWebServerRequest* request) { char j[240]; sunJson(j, sizeof(j)); request->send(200, "application/json", j); });
+    server.on("/btl/sun", HTTP_POST, [](AsyncWebServerRequest* request) {
+      auto num = [request](const char* k, double d) { return request->hasParam(k) ? atof(request->getParam(k)->value().c_str()) : d; };
+      if (request->hasParam("on")) {
+        if (!correctPIN) { request->send(401, "text/plain", "Locked"); return; }
+        SunSet s; s.on = num("on", 0) != 0; s.lat = num("lat", 999); s.lon = num("lon", 999); s.a = (int16_t)num("a", 0); s.b = (int16_t)num("b", 0);
+        if (!sunGood(s) || sunWanted) { request->send(400, "text/plain", "Bad settings"); return; }
+        sunWant = s; sunWanted = true;
+      }
+      uint32_t t = request->hasParam("t") ? strtoul(request->getParam("t")->value().c_str(), nullptr, 10) : 0;
+      if (t >= BTL_SUN_FIRST_S) timeWanted = t;
+      request->send(200, "application/json", "{}");
+    });
     // The light's own page for its patterns. Web requests only leave notes; loop() does the work.
     server.on("/btl/list", HTTP_GET, [](AsyncWebServerRequest* request) { request->send(200, "application/json", listJson); });
     server.on("/btl/rescan", HTTP_POST, [](AsyncWebServerRequest* request) { wantScan = true; request->send(200, "application/json", "{}"); });
@@ -566,6 +655,18 @@ class BtlPatternsUsermod : public Usermod {
     else if (ms - lastScanMs > 5000) { lastScanMs = ms; scan(false); }       // files added some other way (WLED's file page)
     // let the memory go a few seconds after the last BTL frame (another effect was picked)
     if ((vm || arena) && ms - lastUsedMs > 5000) freePlayer();
+    if (timeWanted) { setTimeFromAPI(timeWanted); timeWanted = 0; sunLookAgain = true; savedS = 0; }
+    if (sunWanted) {
+      sunUse(sunWant); sunWanted = false;
+#ifndef BTL_HOST_TEST
+      if (sunCfg.on) {                                      // where there is internet, let WLED keep its clock right
+        ntpEnabled = true;
+        if (WLED_CONNECTED && !ntpConnected) ntpConnected = ntpUdp.begin(ntpLocalPort);
+      }
+      configNeedsWrite = true;
+#endif
+    }
+    sunLoop();
 #ifndef BTL_HOST_TEST
     uint32_t seen = padSeen;
     if (seen && seen != padTried && ms - padCheckMs > 2000) {
@@ -579,6 +680,8 @@ class BtlPatternsUsermod : public Usermod {
   void addToConfig(JsonObject& root) override {
     JsonObject top = root.createNestedObject(F("BTL Patterns"));
     top[F("Macropad")] = padAddr;   // also shown on Config > Usermods, where it can be changed or cleared
+    top[F("Sunset on, sunrise off")] = sunCfg.on;
+    if (sunPlace) { top[F("Latitude")] = sunCfg.lat; top[F("Longitude")] = sunCfg.lon; top[F("Minutes after sunset")] = sunCfg.a; top[F("Minutes after sunrise")] = sunCfg.b; }
   }
   bool readFromConfig(JsonObject& root) override {
     JsonObject top = root[F("BTL Patterns")];
@@ -586,6 +689,11 @@ class BtlPatternsUsermod : public Usermod {
     const char* a = top[F("Macropad")] | "";
     IPAddress ip;
     if (!a[0] || ip.fromString(a)) strlcpy(padAddr, a, sizeof(padAddr));
+    if (!top[F("Latitude")].isNull()) {
+      SunSet s; s.on = top[F("Sunset on, sunrise off")] | false; s.lat = top[F("Latitude")] | 999.0f; s.lon = top[F("Longitude")] | 999.0f;
+      s.a = top[F("Minutes after sunset")] | 0; s.b = top[F("Minutes after sunrise")] | 0;
+      if (sunGood(s) && (!sunPlace || s.on != sunCfg.on || s.lat != sunCfg.lat || s.lon != sunCfg.lon || s.a != sunCfg.a || s.b != sunCfg.b)) sunUse(s);
+    }
     return true;
   }
 #endif
@@ -603,6 +711,11 @@ class BtlPatternsUsermod : public Usermod {
       JsonArray c = user.createNestedArray(F("BTL memory"));
       c.add((int)(vm->heapUsed() * 4 / 1024));
       c.add(F(" KB used"));
+    }
+    if (sunCfg.on && sunPlace) {
+      JsonArray d = user.createNestedArray(F("BTL sun timer"));
+      if (!clockNow()) d.add(F("waiting for the time: open /btl once"));
+      else { d.add(sunNow.dark ? F("night, lights on") : F("day, lights off")); if (!clockSure) d.add(F(" (clock unsure since the power cut: open /btl once)")); }
     }
     if (lastErr[0]) { JsonArray e = user.createNestedArray(F("BTL problem")); e.add(lastErr); }
   }

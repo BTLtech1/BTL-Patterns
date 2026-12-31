@@ -2,6 +2,7 @@
 // It lists the patterns on the light, plays and removes them, takes .btlp files (one pattern, or the website's
 // "One file for my pad" with several in it), and (opened by the pattern
 // library's "Send to my WLED light" button as /btl#add/p/<id>) fetches a pattern from the library.
+// It also has the sun timer (lights on at sunset, off at sunrise), and sets the light's clock each time it opens.
 // The library is https and the light is http, so the library can't talk to the light itself: this page loads
 // the library's player in a hidden frame, asks it for the pattern's board file, and stores it.
 #pragma once
@@ -9,7 +10,7 @@ static const char BTL_PAGE[] PROGMEM = R"BTLPAGE(<!doctype html><html lang="en">
 <style>body{font:16px/1.45 system-ui,sans-serif;background:#111;color:#eee;max-width:560px;margin:0 auto;padding:18px}h1{font-size:22px;margin:0 0 10px}
 button{font:inherit;background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:8px;padding:7px 12px;cursor:pointer}button.m{background:#e8a33d;color:#111;border-color:#e8a33d}button:disabled{opacity:.5}
 ul{list-style:none;padding:0}li{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #2a2a2a}li span{flex:1}
-#msg{min-height:1.5em;color:#e8a33d}#ask,#up{border:1px solid #e8a33d;border-radius:10px;padding:12px;margin:10px 0}.q{color:#999;font-size:14px}a{color:#e8a33d}</style>
+#msg{min-height:1.5em;color:#e8a33d}#ask,#up{border:1px solid #e8a33d;border-radius:10px;padding:12px;margin:10px 0}.q{color:#999;font-size:14px}h2{font-size:18px;margin:26px 0 6px}label{display:block;margin:9px 0}input[type=text],select{font:inherit;background:#1c1c1c;color:#eee;border:1px solid #555;border-radius:8px;padding:7px 9px;max-width:100%}a{color:#e8a33d}</style>
 <h1>BTL patterns on this light</h1>
 <div id="ask" hidden><div id="askt"></div><p><button class="m" id="yes">Add it</button> <button id="no">No</button></p></div>
 <div id="up" hidden><div id="upt"></div><p><button class="m" id="upb">Update now</button></p></div>
@@ -18,6 +19,13 @@ ul{list-style:none;padding:0}li{display:flex;gap:8px;align-items:center;padding:
 <p><button id="fb">Add a pattern file</button><input id="f" type="file" multiple hidden></p>
 <p class="q">Each pattern shows in the light's effect list as "BTL" and its name. Reload the light's own page to see new ones. Speed is the pattern's clock; the other sliders are the pattern's settings.</p>
 <p class="q">More patterns: <a id="lib" target="_blank" rel="noopener">the BTL pattern library</a> (press "Send to my WLED light" on a pattern).</p>
+<h2>Sunset and sunrise</h2>
+<label><input type="checkbox" id="son"> Turn on at sunset and off at sunrise</label>
+<label>Where this light is (latitude, longitude)<br><input type="text" id="spl" placeholder="like 39.74, -104.99" autocomplete="off"></label>
+<p class="q">Only needed once, and it stays on this light. <a id="swh" target="_blank" rel="noopener">Find my numbers</a> (that page needs internet; on the light's own Wi-Fi, look them up first).</p>
+<label>On <select id="sa"></select> sunset</label><label>Off <select id="sb"></select> sunrise</label>
+<p><button class="m" id="ssv">Save</button></p>
+<div id="sst" role="status"></div>
 <p class="q" id="ver"></p>
 <p><a href="/">Back to the light's controls</a></p>
 <script>
@@ -58,6 +66,23 @@ async function putSet(L){let d=await list(),n=0;const no=[],full=[];
 $("f").onchange=async e=>{for(const f of [...e.target.files]){if(f.size>4e5){say(f.name+" isn't a board pattern file.");continue}
   const b=new Uint8Array(await f.arrayBuffer());if(String.fromCharCode(...b.slice(0,4))=="BTLS"){const L=setOf(b);if(L)await putSet(L);else say(f.name+" is damaged, or from a newer website. Download it again.")}
   else await put(fileName(f.name)+".btlp",b,f.name)}e.target.value=""};
+// ---- the sun timer. The light works in world time; this page shows it in yours, and sets the light's clock when it opens
+for(const i of ["sa","sb"])for(const m of [-120,-90,-60,-45,-30,-15,0,15,30,45,60,90,120]){const o=document.createElement("option");o.value=m;o.textContent=m?Math.abs(m)+" minutes "+(m<0?"before":"after"):"at";o.selected=!m;$(i).append(o)}
+$("swh").href=SITE+"where.html#"+location.origin+"/btl";
+const when=s=>new Date(s*1000).toLocaleString([],{weekday:"short",hour:"numeric",minute:"2-digit"});
+const place=v=>{const m=/^\s*(-?\d{1,2}(?:\.\d+)?)\s*°?\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*$/.exec(v);return m&&Math.abs(m[1])<=90&&Math.abs(m[2])<=180?[(+m[1]).toFixed(2),(+m[2]).toFixed(2)]:null};
+function sunSay(d){$("sst").textContent=!d.on?(d.place?"The sun timer is off.":""):!d.to?"On. The sun stays up at this time of year, so the light stays off.":
+  "On. "+(d.from>d.t?"Lights on "+when(d.from)+", off ":"It's night: lights off ")+when(d.to)+"."}
+async function sun(q,fill){const p=new URLSearchParams(q||{});p.set("t",Math.floor(Date.now()/1000));
+  const r=await fetch("/btl/sun?"+p,{method:"POST"});if(!r.ok)return r;await new Promise(z=>setTimeout(z,q?1500:400));
+  const d=await(await fetch("/btl/sun",{cache:"no-store"})).json();
+  if(fill){$("son").checked=d.on;if(d.place)$("spl").value=d.lat.toFixed(2)+", "+d.lon.toFixed(2);for(const[i,v]of[["sa",d.a],["sb",d.b]])if([...$(i).options].some(o=>o.value==v))$(i).value=v}
+  sunSay(d);return r}
+$("ssv").onclick=async()=>{const w=place($("spl").value);if(!w){$("sst").textContent="Type the light's place as two numbers, like 39.74, -104.99.";return}
+  $("sst").textContent="Saving…";try{const r=await sun({on:$("son").checked?1:0,lat:w[0],lon:w[1],a:$("sa").value,b:$("sb").value});
+  if(!r.ok)$("sst").textContent=r.status==401?locked:"The light didn't take it. Try again."}catch(e){$("sst").textContent="Couldn't reach the light."}};
+function sunHash(){const m=/^#sun=(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash);if(!m)return false;history.replaceState(null,"",location.pathname);
+  const w=place(m[1]+","+m[2]);if(!w)return false;$("spl").value=w.join(", ");$("son").checked=true;$("sst").textContent="Got your numbers. Press Save to use them.";$("ssv").scrollIntoView({block:"center"});return true}
 // ---- a pattern sent from the library: /btl#add/p/<id> (or /s/<shared>), "&ok" when flashing was already agreed
 function ask(text,yes,go){$("askt").textContent=text;$("yes").textContent=yes;$("ask").hidden=false;$("yes").onclick=()=>{$("ask").hidden=true;go()};$("no").onclick=()=>{$("ask").hidden=true;say("")}}
 // The library's player (a hidden page) makes the board file. It comes from btlstudios.org; if that doesn't answer
@@ -94,6 +119,7 @@ async function update(url,want){const b=$("upb");b.disabled=true;let blob;
   $("upt").textContent="The light is restarting with the new build…";
   for(let i=0;i<40;i++){await new Promise(z=>setTimeout(z,3000));try{const d=await(await fetch("/btl/list",{cache:"no-store"})).json();if(d.v==want){location.reload();return}}catch(e){}}
   $("upt").textContent="The light hasn't come back with the new build. Reload this page in a minute; if it still shows "+mine+", try again."}
-addEventListener("hashchange",fromHash);
+addEventListener("hashchange",()=>{fromHash();sunHash()});
+sun(null,true).catch(()=>{}).then(sunHash);
 list().then(()=>{fromHash();checkUpdate()},()=>say("Couldn't read the light's list."));
 </script></html>)BTLPAGE";

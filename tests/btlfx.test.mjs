@@ -341,6 +341,16 @@ test("WLED add-on: files become effects without a restart, sliders are the patte
     assert.match(r.stdout, /all good/);
   }
 });
+test("WLED add-on: the sun timer is right all year with no internet, and after power cuts", { skip: spawnSync("g++", ["--version"]).status !== 0 && "needs g++" }, (t) => {
+  const json = wledJson();
+  if (!json) return t.skip("couldn't get WLED's ArduinoJson header");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "btl-sun-")), exe = path.join(dir, "suntest");
+  const cc = spawnSync("g++", ["-std=c++17", "-O1", "-I" + path.join(root, "wled/host"), "-I" + path.join(root, "board"), "-I" + json, "-o", exe, path.join(root, "wled/host/sun_test.cpp")], { encoding: "utf8" });
+  assert.equal(cc.status, 0, cc.stderr);
+  const run = spawnSync(exe, [], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /all good/);
+});
 test("starter patterns: the light's file is up to date, and none of them flash", async () => {
   const s = await import("../tools/make-starters.mjs");
   assert.equal(readFileSync(path.join(root, "wled/btl_patterns/starters.h"), "utf8").replace(/\r\n/g, "\n"), s.header(s.LIGHT), "run node tools/make-starters.mjs");

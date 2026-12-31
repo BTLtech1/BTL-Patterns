@@ -32,6 +32,15 @@ Status: **running on a real light** (ESP32-C3, 100 LEDs, WLED 16.0.1, December 2
   preset in WLED (Config > Time & Macros), that wins. While there is a pattern on the light, a single press waits a
   third of a second to see if a second one follows. On the ESP32-C3, BOOT is pin 9: new lights use it, a light set up
   before 0.4.0 keeps the button pin it has (Config > LED Preferences).
+- **Sunset and sunrise (0.6.0):** on `http://<light>/btl`, switch on *Turn on at sunset and off at sunrise* and give the
+  light its place once. It works out the sun's times itself for any date, so it follows the seasons with no internet.
+  Each can be up to two hours earlier or later. A light you switch by hand stays that way until the next sunset or sunrise.
+  - **The clock:** the light needs the time. Opening its page sets it, and so does the internet if the light has any (a
+    public time server, as WLED does). While it has power it keeps time by itself (it may drift by some minutes a year).
+  - **After a power cut** it carries on from the last time it stored (every ten minutes), so it is behind by as long as the
+    cut lasted until someone opens the page or it finds the internet. A clock chip with its own battery (DS3231, with WLED's
+    RTC add-on built in) would close that gap; BTL's builds don't have that add-on yet.
+  - The place is kept on the light only, rounded to about a kilometre. Anyone on the same Wi-Fi can read it there.
 - Up to 16 patterns are listed (8 before 0.5.0). WLED only lets effects be added while it starts, so the add-on adds 16 slots
   then (hidden while empty) and fills them from the files. Which file sits in which slot is kept in
   `/btl.json` on the light, so presets keep pointing at the same pattern after a restart.
@@ -54,6 +63,8 @@ Status: **running on a real light** (ESP32-C3, 100 LEDs, WLED 16.0.1, December 2
 | --- | --- |
 | `GET /btl` | The page: list, Play, Remove, add files, and `#add/p/<id>` or `#add/s/<shared>` from the library |
 | `GET /btl/list` | `{"gen", "max", "extra", "items": [{"fx", "name", "file"}]}` (`fx` is WLED's effect number) |
+| `GET /btl/sun` | The sun timer: its settings, the light's clock (`t`, `sure`) and the next night (`from`, `to`), in world time |
+| `POST /btl/sun?t=` | Set the clock (seconds since 1970). With `on`, `lat`, `lon`, `a`, `b` it also changes the timer (refused while the PIN lock is on) |
 | `POST /btl/rescan` | Look at the files now (the page calls it after an upload) |
 | `POST /btl/delete?file=name.btlp` | Remove a pattern (refused while WLED's PIN lock is on) |
 
