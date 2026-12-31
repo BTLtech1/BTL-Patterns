@@ -21,8 +21,8 @@ ul{list-style:none;padding:0}li{display:flex;gap:8px;align-items:center;padding:
 <p class="q">More patterns: <a id="lib" target="_blank" rel="noopener">the BTL pattern library</a> (press "Send to my WLED light" on a pattern).</p>
 <h2>Sunset and sunrise</h2>
 <label><input type="checkbox" id="son"> Turn on at sunset and off at sunrise</label>
-<label>Where this light is (latitude, longitude)<br><input type="text" id="spl" placeholder="like 39.74, -104.99" autocomplete="off"></label>
-<p class="q">Only needed once, and it stays on this light. <a id="swh" target="_blank" rel="noopener">Find my numbers</a> (that page needs internet; on the light's own Wi-Fi, look them up first).</p>
+<label>Where this light is: type your own numbers (latitude, longitude)<br><input type="text" id="spl" size="36" placeholder="39.74, -104.99 or 39.74 N, 104.99 W" autocomplete="off"></label>
+<p class="q">Only needed once, and it stays on this light. The nearest town is close enough: look up its name and "latitude longitude", or use <a id="swh" target="_blank" rel="noopener">Find my numbers</a>. Both need internet, so on the light's own Wi-Fi do that first.</p>
 <label>On <select id="sa"></select> sunset</label><label>Off <select id="sb"></select> sunrise</label>
 <p><button class="m" id="ssv">Save</button></p>
 <div id="sst" role="status"></div>
@@ -70,7 +70,11 @@ $("f").onchange=async e=>{for(const f of [...e.target.files]){if(f.size>4e5){say
 for(const i of ["sa","sb"])for(const m of [-120,-90,-60,-45,-30,-15,0,15,30,45,60,90,120]){const o=document.createElement("option");o.value=m;o.textContent=m?Math.abs(m)+" minutes "+(m<0?"before":"after"):"at";o.selected=!m;$(i).append(o)}
 $("swh").href=SITE+"where.html#"+location.origin+"/btl";
 const when=s=>new Date(s*1000).toLocaleString([],{weekday:"short",hour:"numeric",minute:"2-digit"});
-const place=v=>{const m=/^\s*(-?\d{1,2}(?:\.\d+)?)\s*°?\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*$/.exec(v);return m&&Math.abs(m[1])<=90&&Math.abs(m[2])<=180?[(+m[1]).toFixed(2),(+m[2]).toFixed(2)]:null};
+// "39.74, -104.99", "39.74 N, 104.99 W" or "39.74° N 104.99° W"
+const place=v=>{const m=/^\s*(-?\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])?\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])?\s*$/i.exec(v);if(!m)return null;
+  const g=(n,c,neg)=>c?Math.abs(n)*(c.toUpperCase()==neg?-1:1):+n,a=g(m[1],m[2],"S"),o=g(m[3],m[4],"W");return Math.abs(a)<=90&&Math.abs(o)<=180?[a.toFixed(2),o.toFixed(2)]:null};
+// a forgotten minus puts the light on the other side of the world: this phone's time zone gives it away
+const far=(o,z)=>Math.abs(((o-z)%360+540)%360-180),wrongSide=(o,z)=>far(o,z)>50&&far(-o,z)<40;
 function sunSay(d){$("sst").textContent=!d.on?(d.place?"The sun timer is off.":""):!d.to?"On. The sun stays up at this time of year, so the light stays off.":
   "On. "+(d.from>d.t?"Lights on "+when(d.from)+", off ":"It's night: lights off ")+when(d.to)+"."}
 async function sun(q,fill){const p=new URLSearchParams(q||{});p.set("t",Math.floor(Date.now()/1000));
@@ -78,7 +82,9 @@ async function sun(q,fill){const p=new URLSearchParams(q||{});p.set("t",Math.flo
   const d=await(await fetch("/btl/sun",{cache:"no-store"})).json();
   if(fill){$("son").checked=d.on;if(d.place)$("spl").value=d.lat.toFixed(2)+", "+d.lon.toFixed(2);for(const[i,v]of[["sa",d.a],["sb",d.b]])if([...$(i).options].some(o=>o.value==v))$(i).value=v}
   sunSay(d);return r}
-$("ssv").onclick=async()=>{const w=place($("spl").value);if(!w){$("sst").textContent="Type the light's place as two numbers, like 39.74, -104.99.";return}
+$("ssv").onclick=async()=>{const w=place($("spl").value);if(!w){$("sst").textContent="Type the light's place as two numbers, like 39.74, -104.99 or 39.74 N, 104.99 W.";return}
+  if(wrongSide(+w[1],-new Date().getTimezoneOffset()/4)&&confirm("Your time zone says this light is probably at "+w[0]+", "+(-w[1]).toFixed(2)+", not "+w.join(", ")+". Use "+(-w[1]).toFixed(2)+"?"))w[1]=(-w[1]).toFixed(2);
+  $("spl").value=w.join(", ");
   $("sst").textContent="Saving…";try{const r=await sun({on:$("son").checked?1:0,lat:w[0],lon:w[1],a:$("sa").value,b:$("sb").value});
   if(!r.ok)$("sst").textContent=r.status==401?locked:"The light didn't take it. Try again."}catch(e){$("sst").textContent="Couldn't reach the light."}};
 function sunHash(){const m=/^#sun=(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash);if(!m)return false;history.replaceState(null,"",location.pathname);

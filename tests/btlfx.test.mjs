@@ -363,6 +363,13 @@ test("WLED add-on: the light's page is valid and board files carry the settings"
   const js = /<script>([\s\S]*?)<\/script>/.exec(page)[1];
   assert.doesNotThrow(() => new vm.Script(js), "the page's script parses");
   assert.ok(!page.includes(')BTLPAGE"', page.indexOf("<script>")) || page.indexOf(')BTLPAGE"') > page.indexOf("</script>"), "the page text ends after the script");
+  // typing in where the light is
+  const { place, wrongSide } = new Function(/const place=v=>[\s\S]*?wrongSide=.*?;/.exec(js)[0] + "return { place, wrongSide }")();
+  for (const v of ["39.74, -104.99", "39.74 -104.99", "39.74 N, 104.99 W", "39.74\u00b0 N 104.99\u00b0 W", "39.74n,104.99w"]) assert.deepEqual(place(v), ["39.74", "-104.99"], v);
+  assert.deepEqual(place("33.87 S, 151.21 E"), ["-33.87", "151.21"]);
+  assert.deepEqual(place("40, -105"), ["40.00", "-105.00"]);
+  for (const v of ["", "Denver", "39.74", "91, 0", "0, 181", "39.74, -104.99, 5"]) assert.equal(place(v), null, v);
+  assert.ok(wrongSide(105, -105) && !wrongSide(-105, -105) && !wrongSide(-120, -105) && !wrongSide(2, 15) && !wrongSide(151, 150) && !wrongSide(178, 180), "a forgotten minus is noticed");
   const ver = readFileSync(path.join(root, "wled/VERSION"), "utf8").trim();
   assert.ok(readFileSync(path.join(root, "wled/btl_patterns/btl_patterns.cpp"), "utf8").includes('#define BTL_ADDON_VERSION "' + ver + '"'), "the add-on's version matches wled/VERSION");
   const { boardFile, unpackBoard } = await import("../site/board/btlc.mjs");
