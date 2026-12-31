@@ -115,6 +115,12 @@
       "added": "2026-12-28",
       "updated": "2026-12-28",
       "version": "1.1.0"
+    },
+    {
+      "file": "christmas-lights.btlfx",
+      "reviewed": true,
+      "added": "2026-12-31",
+      "version": "1.0.0"
     }
   ]
 }

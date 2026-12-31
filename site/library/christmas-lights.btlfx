@@ -1,0 +1,74 @@
+/* btlfx {"btlfx": 1, "id": "christmas-lights", "name": "Christmas Lights", "version": "1.0.0", "author": "BTL",
+  "description": "A string of old-fashioned Christmas bulbs. Pick a style (steady, twinkle, slow fade, chase or wave), or let it take turns through all of them. Classic colours, warm white, red and green, candy cane or ice. On fairy lights, set LEDs per bulb to 1.",
+  "looks": "Rows of coloured Christmas bulbs in red, green, orange, blue and gold with small dark gaps. They glow steadily, twinkle one by one, fade in turns or chase slowly along the strip.",
+  "tags": ["holiday", "calm", "cozy", "red", "green"], "leds": 150,
+  "params": [
+    {"id": "style", "label": "Style", "type": "choice", "default": 0, "options": ["All of them, taking turns", "Steady", "Twinkle", "Slow fade", "Chase", "Wave"]},
+    {"id": "colors", "label": "Colours", "type": "choice", "default": 0, "options": ["Classic", "Warm white", "Red and green", "Candy cane", "Ice"]},
+    {"id": "bulb", "label": "LEDs per bulb", "min": 1, "max": 10, "default": 4, "step": 1},
+    {"id": "depth", "label": "How much it changes", "min": 0.1, "max": 1, "default": 0.8, "step": 0.05},
+    {"id": "speed", "label": "Speed", "min": 0.2, "max": 2, "default": 1, "step": 0.1},
+    {"id": "snow", "label": "Snow sparkles", "type": "toggle", "default": false}
+  ]} */
+
+// Each set of colours: how many, then red, green and blue for each.
+const CLASSIC = [5, 1, 0, 0, 0, 0.8, 0.05, 1, 0.28, 0, 0.05, 0.12, 1, 1, 0.6, 0.05];
+const WARM = [1, 1, 0.58, 0.2];
+const REDGREEN = [2, 1, 0, 0, 0, 0.8, 0.05];
+const CANDY = [2, 1, 0, 0, 1, 0.8, 0.6];
+const ICE = [3, 0.1, 0.3, 1, 0.75, 0.85, 1, 0.1, 0.7, 1];
+
+const TURN = 20, BLEND = 3;                  // seconds each style gets, and to slide into the next one
+let own = null, rate = null, flakeAt = null, flakeAge = null;
+let clock = 0, now1 = 2, now2 = 2, mixing = 1, along = 0, sway = 0;   // clocks that wrap, so a board stays exact for weeks
+
+function setup() {
+  own = new Array(N); rate = new Array(N);   // each bulb twinkles in its own time
+  for (let b = 0; b < N; b++) { own[b] = random(); rate[b] = 0.1 + random() * 0.17; }
+  flakeAt = new Array(6); flakeAge = new Array(6);
+  for (let k = 0; k < 6; k++) { flakeAt[k] = randomInt(0, N - 1); flakeAge[k] = -random() * 4; }
+}
+function setOf(c) { return c === 1 ? WARM : c === 2 ? REDGREEN : c === 3 ? CANDY : c === 4 ? ICE : CLASSIC; }
+
+// How bright bulb b is in a style, 0 to 1 (before "how much it changes")
+function glow(style, b, groups) {
+  if (style === 2) { const s = wave(own[b]); return 1 - s * s * s * s; }                   // mostly on, dipping now and then
+  if (style === 3) return smoothstep(0.1, 0.9, wave(sway + (b % groups) / groups));        // each colour in turn
+  if (style === 4) return smoothstep(0.15, 0.75, wave(b / 4 - along));                     // every fourth bulb, walking along
+  if (style === 5) return wave(b * 0.045 - sway);
+  return 1;
+}
+
+function render(dt, t) {
+  const d = dt * params.speed, bulb = Math.max(1, Math.round(params.bulb)), count = Math.ceil(N / bulb);
+  along = (along + d * 0.45) % 1; sway = (sway + d * 0.11) % 1;
+  for (let b = 0; b < count; b++) own[b] = (own[b] + d * rate[b]) % 1;
+
+  if (params.style === 0) {                  // every style in turn
+    clock += dt;
+    if (clock >= TURN) { clock -= TURN; now1 = now2; now2 = now2 % 5 + 1; mixing = 0; }
+  } else if (now2 !== params.style) { now1 = now2; now2 = params.style; mixing = 0; clock = 0; }
+  mixing = Math.min(1, mixing + dt / BLEND);
+
+  const set1 = setOf(params.colors), many = set1[0], groups = many < 2 ? 3 : many;
+  const lit = bulb < 3 ? bulb : bulb * 0.62, ease = smoothstep(0, 1, mixing);
+  for (let b = 0; b < count; b++) {
+    const g = mixing < 1 ? mix(glow(now1, b, groups), glow(now2, b, groups), ease) : glow(now2, b, groups);
+    const v = 1 - params.depth * (1 - g), k = 1 + (b % many) * 3, mid = (lit - 1) / 2;
+    for (let j = 0; j < bulb; j++) {
+      const i = b * bulb + j;
+      if (i >= N) break;
+      const e = bulb < 3 ? 1 : clamp(1.15 - Math.abs(j - mid) / (lit * 0.6), 0, 1);        // bright in the middle, dark between bulbs
+      const p = v * v * e;
+      set(i, set1[k] * p, set1[k + 1] * p, set1[k + 2] * p);
+    }
+  }
+  if (!params.snow) return;
+  for (let k = 0; k < 6; k++) {              // a few soft white glints
+    flakeAge[k] += d;
+    if (flakeAge[k] > 1.2) { flakeAge[k] = -random() * 4; flakeAt[k] = randomInt(0, N - 1); }
+    if (flakeAge[k] <= 0) continue;
+    const w = Math.sin(flakeAge[k] / 1.2 * Math.PI) * 0.8;
+    add(flakeAt[k], w, w, w);
+  }
+}

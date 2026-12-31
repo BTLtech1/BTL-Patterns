@@ -32,6 +32,7 @@
     "fire flame candle ember coal campfire burn lava torch fireplace",
     "water ocean sea wave rain drop drip river tide surf aqua-flow",
     "calm relax soothing gentle soft mellow cozy cosy chill peaceful quiet sleepy bedtime",
+    "christmas xmas holiday festive noel yuletide advent",
     "slow lazy unhurried",
     "fast quick rapid speedy energetic frantic",
     "bounce rebound ricochet back-and-forth ping pingpong",

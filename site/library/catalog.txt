@@ -1,4 +1,4 @@
-BTL pattern library: 18 light patterns and 34 toys for LED strips
+BTL pattern library: 19 light patterns and 34 toys for LED strips
 https://btlstudios.org/patterns/
 
 Each entry: name, link, what it looks like, what the checker saw, tags, settings.
@@ -166,6 +166,15 @@ BTL Pinball (btl-pinball)
   Tags: game, retro, rainbow, particles
   Settings: Speed; Balls before it bursts; Burst brightness
   File: https://btlstudios.org/patterns/library/btl-pinball.btlfx
+
+Christmas Lights (christmas-lights)
+  https://btlstudios.org/patterns/#/p/christmas-lights
+  Looks like: Rows of coloured Christmas bulbs in red, green, orange, blue and gold with small dark gaps. They glow steadily, twinkle one by one, fade in turns or chase slowly along the strip.
+  About: A string of old-fashioned Christmas bulbs. Pick a style (steady, twinkle, slow fade, chase or wave), or let it take turns through all of them. Classic colours, warm white, red and green, candy cane or ice. On fairy lights, set LEDs per bulb to 1.
+  Measured: slow, sparkles, orange, blue, red, green
+  Tags: holiday, calm, cozy, red, green
+  Settings: Style; Colours; LEDs per bulb; How much it changes; Speed; Snow sparkles
+  File: https://btlstudios.org/patterns/library/christmas-lights.btlfx
 
 TOYS (games and moving lights played with the BTL Macropad's dials)
 

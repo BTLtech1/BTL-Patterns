@@ -604,6 +604,42 @@
    "added": "2026-12-28",
    "updated": "2026-12-28",
    "file": "btl-pinball.btlfx"
+  },
+  {
+   "id": "christmas-lights",
+   "name": "Christmas Lights",
+   "version": "1.0.0",
+   "author": "BTL",
+   "description": "A string of old-fashioned Christmas bulbs. Pick a style (steady, twinkle, slow fade, chase or wave), or let it take turns through all of them. Classic colours, warm white, red and green, candy cane or ice. On fairy lights, set LEDs per bulb to 1.",
+   "looks": "Rows of coloured Christmas bulbs in red, green, orange, blue and gold with small dark gaps. They glow steadily, twinkle one by one, fade in turns or chase slowly along the strip.",
+   "tags": [
+    "holiday",
+    "calm",
+    "cozy",
+    "red",
+    "green"
+   ],
+   "seen": [
+    "slow",
+    "sparkles"
+   ],
+   "colours": [
+    "orange",
+    "blue",
+    "red",
+    "green"
+   ],
+   "amps": 2.7,
+   "settings": [
+    "Style",
+    "Colours",
+    "LEDs per bulb",
+    "How much it changes",
+    "Speed",
+    "Snow sparkles"
+   ],
+   "added": "2026-12-31",
+   "file": "christmas-lights.btlfx"
   }
  ],
  "toys": [
